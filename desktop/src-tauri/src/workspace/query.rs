@@ -140,7 +140,7 @@ fn where_clause(e: &Entity, q: &Query, me: &str, now: Timestamp) -> AppResult<(S
                         args.push(Sql::Text(to.to_string()));
                     }
                     _ => {
-                        let start = from.to_zoned(tz.clone()).map(|d| d.timestamp()).unwrap_or(now);
+                        let start = from.to_zoned_datetime(tz.clone()).map(|d| d.timestamp()).unwrap_or(now);
                         let end = start + crate::time::days(to.duration_since(from).as_hours() / 24 + 1);
                         parts.push(format!("{col} >= ? AND {col} < ?"));
                         args.push(Sql::Text(super::store::stamp(start)));

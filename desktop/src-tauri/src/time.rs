@@ -61,7 +61,7 @@ pub fn local_zone() -> TimeZone {
 
 /// Момент в часовом поясе компьютера по шаблону strftime («%Y-%m-%d_%H-%M»).
 pub fn local_format(t: Timestamp, fmt: &str) -> String {
-    t.to_zoned(local_zone()).strftime(fmt).to_string()
+    t.to_zoned_datetime(local_zone()).strftime(fmt).to_string()
 }
 
 /// Календарное время момента в поясе `tz`.
@@ -71,7 +71,7 @@ pub fn civil_in(t: Timestamp, tz: &TimeZone) -> CivilDateTime {
 
 /// Календарное время в UTC → момент.
 pub fn utc_civil(d: CivilDateTime) -> Option<Timestamp> {
-    d.to_zoned(TimeZone::UTC).ok().map(|z| z.timestamp())
+    d.to_zoned_datetime(TimeZone::UTC).ok().map(|z| z.timestamp())
 }
 
 /// Сколько доли секунды показывать, как прежде: 0, 3, 6 или 9 цифр — сколько нужно без потерь.
