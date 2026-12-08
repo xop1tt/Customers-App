@@ -538,11 +538,13 @@ async function handlePendingLink(): Promise<void> {
 async function acceptPendingInvite(): Promise<void> {
   const token = session()?.getItem(INVITE_KEY);
   if (!token || !currentSession() || recovering) return;
-  session()?.removeItem(INVITE_KEY);
   try {
     await teamCall("ws_accept_invitation", { token }, teamCtx);
+    session()?.removeItem(INVITE_KEY);
     emit("toast", { kind: "info", text: "Вы присоединились к рабочему пространству" });
   } catch (e) {
+    // Сбой сети или сервера — код остаётся до следующего открытия страницы; отказ по существу — код больше не нужен.
+    if (!(e instanceof WebError && (e.code === "network" || e.code === "unavailable" || (e.status ?? 0) >= 500))) session()?.removeItem(INVITE_KEY);
     emit("toast", { kind: "error", text: e instanceof Error ? e.message : String(e) });
   }
 }

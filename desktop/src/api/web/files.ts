@@ -129,7 +129,10 @@ function pushList(m: Record<string, unknown>, key: string, v: string) {
 /** «1 250 000,50 ₽» → 1250000.5 */
 export function amount(v: string): number | null {
   let s = [...v].filter((c) => /[0-9,.-]/.test(c)).join("");
-  s = s.includes(",") && !s.includes(".") ? s.replace(/,/g, ".") : s.replace(/,/g, "");
+  const comma = s.lastIndexOf(","), dot = s.lastIndexOf(".");
+  // Десятичный знак — последний из «,» и «.»: «1.250,50» и «1,250.50» → 1250.5; одна запятая — десятичная.
+  if (comma > dot) s = s.replace(/\./g, "").replace(",", "#").replace(/,/g, "").replace("#", ".");
+  else s = s.replace(/,/g, "");
   const f = s === "" ? NaN : Number(s);
   return Number.isFinite(f) && f >= 0 ? f : null;
 }
@@ -449,10 +452,19 @@ async function runImport(ctx: FilesContext, fileName: string, table: Table, opts
     let results: Record<string, unknown>[];
     try {
       results = await ctx.push(ws, part.map((x) => x.op));
-    } catch (e) {
-      // Пачка не дошла (сеть, сессия): её строки — ошибки, уже созданное остаётся и отменяется кнопкой.
-      for (const x of part) if (!failedLines.has(x.line)) { failedLines.add(x.line); errors.push({ line: x.line, message: e instanceof Error ? e.message : String(e) }); }
-      continue;
+    } catch {
+      // Ответ мог потеряться после записи на сервере: та же пачка ещё раз — crm_push идемпотентен по op_id,
+      // повтор вернёт итог уже записанного, а не создаст копии.
+      try {
+        results = await ctx.push(ws, part.map((x) => x.op));
+      } catch (e) {
+        // Итог неизвестен: строки — ошибки, но их id попадают в отмену импорта (несуществующие она пропускает).
+        for (const x of part) {
+          created.push([x.kind, x.op.id]);
+          if (!failedLines.has(x.line)) { failedLines.add(x.line); errors.push({ line: x.line, message: e instanceof Error ? e.message : String(e) }); }
+        }
+        continue;
+      }
     }
     part.forEach((x, i) => {
       const r = results[i] ?? {};
@@ -626,10 +638,13 @@ async function allRows(table: string, q: WsQuery, ws: string, me: string, server
   const total = (await rest<unknown[]>("GET", `${e.table}?${cp}`, undefined, { Prefer: "count=exact" })).total ?? 0;
   if (total > MAX_EXPORT) throw new WebError(`Записей больше ${MAX_EXPORT}. Сузьте выборку фильтром или поиском.`, "too_many");
   const out: CrmRecord[] = [];
-  for (let offset = 0; ; offset += MAX_LIMIT) {
+  for (let offset = 0; ; ) {
     const page = (await rest<CrmRecord[]>("GET", `${e.table}?${listParams(e, { ...base, limit: MAX_LIMIT, offset }, ws, me, new Date(), true, serverSearch)}`)).data ?? [];
     out.push(...page);
-    if (page.length < MAX_LIMIT) return out;
+    // Сервер может отдавать меньше запрошенного (предел PostgREST max-rows, обычно 1 000): идём дальше, пока не
+    // получим все посчитанные записи или пустую страницу.
+    if (page.length === 0 || out.length >= total || out.length >= MAX_EXPORT) return out;
+    offset += page.length;
   }
 }
 

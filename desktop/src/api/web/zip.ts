@@ -70,12 +70,17 @@ export async function unzip(data: Uint8Array, wanted: (name: string) => boolean,
     const start = local + 30 + u16(data, local + 26) + u16(data, local + 28);
     if (start + csize > data.length) throw bad();
     const raw = data.subarray(start, start + csize);
-    total += usize;
-    if (total > maxTotal) throw new ZipError("too_big");
-    if (method === 0) out.set(name, raw.slice());
-    else if (method === 8) {
+    // Предел считается по настоящему объёму распакованного: заявленным размерам в архиве верить нельзя.
+    if (total + usize > maxTotal) throw new ZipError("too_big");
+    if (method === 0) {
+      total += raw.length;
+      if (total > maxTotal) throw new ZipError("too_big");
+      out.set(name, raw.slice());
+    } else if (method === 8) {
       try {
-        out.set(name, await pipe(raw, new DecompressionStream("deflate-raw"), maxTotal));
+        const body = await pipe(raw, new DecompressionStream("deflate-raw"), maxTotal - total);
+        total += body.length;
+        out.set(name, body);
       } catch (e) {
         if (e instanceof ZipError) throw e;
         throw bad();

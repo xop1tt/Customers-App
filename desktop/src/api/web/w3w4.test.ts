@@ -100,6 +100,13 @@ describe("таблицы и ZIP (W4)", () => {
     expect([...files.get("b.txt")!]).toEqual([1, 2, 3]);
     await expect(unzip(z, () => true, 100)).rejects.toMatchObject({ problem: "too_big" });
     await expect(unzip(new Uint8Array([1, 2, 3]), () => true, 100)).rejects.toMatchObject({ problem: "corrupt" });
+    // Архив занижает размеры распакованного: предел считается по настоящему объёму, а не по заявленному.
+    const big = new Uint8Array(3000).fill(65);
+    const lying = await zip([["a.txt", big], ["b.txt", big]]);
+    const view = new DataView(lying.buffer, lying.byteOffset, lying.byteLength);
+    for (let i = 0; i + 4 <= lying.length; i++) if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, 10, true);
+    await expect(unzip(lying, () => true, 5000)).rejects.toMatchObject({ problem: "too_big" });
+    expect((await unzip(lying, () => true, 6000)).size).toBe(2);
   });
 
   it("книга Excel, записанная экспортом, читается импортом: заголовки, текст, числа, даты", async () => {
@@ -131,6 +138,9 @@ describe("импорт (W4)", () => {
   it("суммы: пробелы, запятая, валюта; не число — null", () => {
     expect(amount("1 250 000,50 ₽")).toBe(1250000.5);
     expect(amount("1,250,000.5")).toBe(1250000.5);
+    expect(amount("1.250,50")).toBe(1250.5); // десятичная запятая с точками-разделителями
+    expect(amount("1.250.000")).toBeNull(); // неоднозначно — не число, строка получит предупреждение, а не искажённую сумму
+    expect(amount("12,5")).toBe(12.5);
     expect(amount("договорная")).toBeNull();
   });
 
