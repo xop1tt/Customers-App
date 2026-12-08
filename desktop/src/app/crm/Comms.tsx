@@ -30,7 +30,7 @@ export function usePeople(e: EntityMeta, data: WsCard, lk: Lookup): CrmRecord[] 
       return company ? [r, company] : [r];
     }
     if (e.type === "company") return [r, ...(data.contacts ?? []).filter((c) => !c.deleted_at)];
-    // Заявка хранит телефоны и почту у себя (задача «Позвонить» по заявке, ADR-104).
+    // Заявка хранит телефоны и почту у себя (задача «Позвонить» по заявке, ADR-105).
     if (e.type === "crm_lead") {
       const company = typeof r.company_id === "string" ? lk.companies.get(r.company_id) : undefined;
       return company ? [r, company] : [r];

@@ -1,4 +1,4 @@
-// Карточка задачи (ADR-104): аватар исполнителя, комментарии и история, ход звонка и письма.
+// Карточка задачи (ADR-105): аватар исполнителя, комментарии и история, ход звонка и письма.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";

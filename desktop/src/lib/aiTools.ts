@@ -2,6 +2,7 @@
 // какие из них нужно подтверждать, решает режим из настроек Ai. Исполняет инструменты `state/ai.ts`, здесь только правила.
 
 import type { AiConfig, AiGroup, AiMode } from "./hub";
+import { FONT_SCALES } from "./theme";
 
 /** read — чтение; nav — переходы; setting — настройки приложения; soft — легко обратимые правки данных; write — прочие правки;
  *  external — данные уходят из компьютера; danger — удаление. */
@@ -23,7 +24,7 @@ const ids = (d: string) => ({ type: "array", items: { type: "string" }, descript
 
 export const NAV_SECTIONS = ["home", "all", "new", "favorites", "archive", "runs", "today", "calendar", "deals", "reports", "trash", "people", "structure"] as const;
 export const SETTINGS_SECTIONS = ["appearance", "system", "notifications", "search", "account", "data", "exclusions", "outreach", "reports", "updates", "sources", "ai"] as const;
-export const SETTING_KEYS = ["theme", "uiScale", "compactRows", "animations", "language", "sidebarCounts"] as const;
+export const SETTING_KEYS = ["theme", "uiScale", "fontScale", "animations", "language", "sidebarCounts"] as const;
 export const CRM_ENTITIES = ["company", "contact", "crm_lead", "deal", "task", "activity"] as const;
 /** Записи, у которых есть ответственный: у задачи он зовётся исполнителем (assignee_id), у остальных — owner_id. */
 export const RESPONSIBLE_ENTITIES = ["task", "deal", "company", "contact", "crm_lead"] as const;
@@ -43,7 +44,7 @@ export const AI_TOOLS: AiTool[] = [
   { name: "open_section", group: "navigate", risk: "nav", description: "Открыть раздел приложения.", parameters: { type: "object", properties: { section: { type: "string", enum: [...NAV_SECTIONS] } }, required: ["section"] }, summary: (a) => `Открыть раздел «${String(a.section)}»` },
   { name: "open_settings", group: "navigate", risk: "nav", description: "Открыть окно настроек на нужной странице.", parameters: { type: "object", properties: { section: { type: "string", enum: [...SETTINGS_SECTIONS] } }, required: ["section"] }, summary: (a) => `Открыть настройки «${String(a.section)}»` },
   { name: "open_connectors", group: "navigate", risk: "nav", description: "Открыть окно «Коннекторы» (каталог, установленные или свои коннекторы и их статусы: review).", parameters: { type: "object", properties: { page: { type: "string", enum: ["catalog", "installed", "review"] } } }, summary: (a) => `Открыть коннекторы: ${String(a.page ?? "catalog")}` },
-  { name: "set_setting", group: "settings", risk: "setting", description: "Изменить настройку приложения: theme (system|dark|light), uiScale (0.8–1.6), compactRows, animations, language (system|ru|en), sidebarCounts (true|false).",
+  { name: "set_setting", group: "settings", risk: "setting", description: "Изменить настройку приложения: theme (system|dark|light), uiScale (0.8–1.6), fontScale (размер шрифтов: 0.9, 1, 1.1, 1.2 или 1.3), animations, language (system|ru|en), sidebarCounts (true|false).",
     parameters: { type: "object", properties: { key: { type: "string", enum: [...SETTING_KEYS] }, value: { description: "Новое значение" } }, required: ["key", "value"] }, summary: (a) => `Настройка «${String(a.key)}» → ${JSON.stringify(a.value)}` },
   { name: "set_favorite", group: "data", risk: "soft", description: "Добавить лиды в избранное или убрать оттуда.", parameters: { type: "object", properties: { ids: ids("id лидов"), on: { type: "boolean" } }, required: ["ids", "on"] }, summary: (a) => `${a.on ? "В избранное" : "Из избранного"}: лидов ${list(a.ids)}` },
   { name: "archive_leads", group: "data", risk: "soft", description: "Убрать лиды в архив или вернуть из архива.", parameters: { type: "object", properties: { ids: ids("id лидов"), on: { type: "boolean" } }, required: ["ids", "on"] }, summary: (a) => `${a.on ? "В архив" : "Из архива"}: лидов ${list(a.ids)}` },
@@ -117,7 +118,8 @@ export function validateArgs(tool: AiTool, a: Record<string, unknown>): string |
       (key === "theme" && ["system", "dark", "light"].includes(String(value))) ||
       (key === "language" && ["system", "ru", "en"].includes(String(value))) ||
       (key === "uiScale" && typeof value === "number" && value >= 0.8 && value <= 1.6) ||
-      (["compactRows", "animations", "sidebarCounts"].includes(String(key)) && typeof value === "boolean");
+      (key === "fontScale" && typeof value === "number" && FONT_SCALES.includes(value)) ||
+      (["animations", "sidebarCounts"].includes(String(key)) && typeof value === "boolean");
     if (!ok) return `Недопустимое значение для «${String(key)}».`;
   }
   return null;

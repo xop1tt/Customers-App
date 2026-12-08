@@ -1,4 +1,5 @@
-// Акцентный цвет: из одного значения получаются нажатое, наведённое и мягкое состояния.
+// Акцентные цвета (ADR-104): у иконок, кнопок, переключателей, выделения и ссылок свой цвет, по умолчанию — стандартный
+// синий. Из одного значения получаются наведённое и мягкое состояния. Графики «Отчётов» акцентом не красятся.
 
 export const DEFAULT_ACCENT = "#4c8dff";
 export const ACCENTS = ["#4c8dff", "#7b6cf0", "#2fb5a0", "#4cae6e", "#e08a3c", "#e5645c", "#d65fa8"];
@@ -31,26 +32,74 @@ export function contrast(a: [number, number, number], b: [number, number, number
 const LIGHT_SIDE = rgb("#ebedf1"); // самая тёмная поверхность светлой темы, на которой бывают ссылки и фокус
 const DARK_TEXT = "#14151a";
 
-export function accentVars(accent: string | null | undefined, theme: Theme = "dark"): Record<string, string> {
-  const dark = theme === "dark";
+/** Элемент интерфейса со своим акцентным цветом. `icons` хранится в `DevicePrefs.accent`, остальные — в `accentParts`. */
+export type AccentPart = "icons" | "buttons" | "controls" | "selection" | "links";
+export const ACCENT_PARTS: Array<{ key: AccentPart; title: string; hint: string }> = [
+  { key: "icons", title: "Иконки", hint: "Значки панели модулей, разделов и подсказок." },
+  { key: "buttons", title: "Кнопки", hint: "Главная кнопка окна: «Сохранить», «Создать» и подобные." },
+  { key: "controls", title: "Переключатели и флажки", hint: "Включённые переключатели, флажки, вкладки и рамка поля ввода." },
+  { key: "selection", title: "Выделение", hint: "Выбранная строка, карточка, сегодняшний день, упоминания." },
+  { key: "links", title: "Ссылки", hint: "Ссылки в тексте и кнопки-ссылки." },
+];
+/** Префиксы CSS-переменных элементов: `--accent-icon`, `--accent-icon-hover`, `--accent-icon-soft`, `--on-accent-icon`. */
+const VAR: Record<AccentPart, string> = { icons: "icon", buttons: "btn", controls: "ctl", selection: "sel", links: "link" };
+
+/** Свой цвет элемента или null — стандартный. */
+export function partColor(part: AccentPart, accent: string | null | undefined, parts: Record<string, string> | null | undefined): string | null {
+  const v = part === "icons" ? accent : parts?.[part];
+  return v && isHex(v) ? v : null;
+}
+
+function shades(accent: string | null | undefined, dark: boolean) {
   let c = rgb(accent && isHex(accent) ? accent : DEFAULT_ACCENT);
   // Светлая тема: акцент служит цветом ссылок и кольца фокуса, поэтому темнеет до 4.5 : 1 к поверхности.
   if (!dark) for (let i = 0; i < 40 && contrast(c, LIGHT_SIDE) < 4.5; i++) c = mix(c, [0, 0, 0], 0.06);
-  const base = toHex(c);
   // Текст на акценте: белый или тёмный, что контрастнее (не менее 4.5 : 1 для штатных цветов).
-  const onAccent = contrast(c, [255, 255, 255]) >= contrast(c, rgb(DARK_TEXT)) ? "#ffffff" : DARK_TEXT;
+  const on = contrast(c, [255, 255, 255]) >= contrast(c, rgb(DARK_TEXT)) ? "#ffffff" : DARK_TEXT;
   return {
-    "--accent": base,
+    base: toHex(c),
     // В тёмной теме наведение светлее, в светлой темнее.
-    "--accent-hover": toHex(dark ? mix(c, [255, 255, 255], 0.18) : mix(c, [0, 0, 0], 0.14)),
-    "--accent-soft": toHex(mix(rgb(dark ? "#1b1c20" : "#f5f6f8"), c, dark ? 0.24 : 0.18)),
-    "--text-on-accent": onAccent,
+    hover: toHex(dark ? mix(c, [255, 255, 255], 0.18) : mix(c, [0, 0, 0], 0.14)),
+    soft: toHex(mix(rgb(dark ? "#1c1c1d" : "#f5f6f8"), c, dark ? 0.24 : 0.18)),
+    on,
   };
 }
 
-export function applyAccent(accent: string | null | undefined, theme: Theme = "dark") {
-  const vars = accentVars(accent, theme);
+/**
+ * CSS-переменные акцентов. `--accent` — стандартный цвет для мелочей (индикатор загрузки, места вставки, фокус);
+ * элементы из `ACCENT_PARTS` получают свои переменные. `accent` — цвет иконок (старое поле настроек).
+ */
+export function accentVars(accent: string | null | undefined, theme: Theme = "dark", parts?: Record<string, string> | null): Record<string, string> {
+  const dark = theme === "dark";
+  const std = shades(null, dark);
+  const vars: Record<string, string> = { "--accent": std.base, "--accent-hover": std.hover, "--accent-soft": std.soft, "--text-on-accent": std.on };
+  for (const { key } of ACCENT_PARTS) {
+    const sh = shades(partColor(key, accent, parts), dark);
+    const v = VAR[key];
+    vars[`--accent-${v}`] = sh.base;
+    vars[`--accent-${v}-hover`] = sh.hover;
+    vars[`--accent-${v}-soft`] = sh.soft;
+    vars[`--on-accent-${v}`] = sh.on;
+  }
+  return vars;
+}
+
+export function applyAccent(accent: string | null | undefined, theme: Theme = "dark", parts?: Record<string, string> | null) {
+  const vars = accentVars(accent, theme, parts);
   for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
+}
+
+/** Размеры шрифтов (как `FONT_SCALES` в `prefs.rs`). */
+export const FONT_SCALES = [0.9, 1, 1.1, 1.2, 1.3];
+const FONT_BASE: Record<string, number> = { xs: 11, sm: 12, md: 13, lg: 15, xl: 20, xxl: 26 };
+/** Переменные размеров шрифта `--fs-*` для множителя `scale` (стандарт — 1). */
+export function fontVars(scale: number | null | undefined): Record<string, string> {
+  const k = typeof scale === "number" && Number.isFinite(scale) ? Math.min(Math.max(scale, 0.85), 1.3) : 1;
+  return Object.fromEntries(Object.entries(FONT_BASE).map(([n, px]) => [`--fs-${n}`, `${Math.round(px * k * 2) / 2}px`]));
+}
+export function applyFontScale(scale: number | null | undefined) {
+  for (const [k, v] of Object.entries(fontVars(scale))) document.documentElement.style.setProperty(k, v);
+  document.documentElement.style.setProperty("--font-k", String(scale ?? 1));
 }
 
 /** Ставит тему на <html>: атрибут для стилей и `color-scheme` для встроенных элементов (полосы прокрутки, поля). */
