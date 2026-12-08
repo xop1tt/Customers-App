@@ -11,7 +11,7 @@
 | Unit | чистая логика Rust и TypeScript | `#[cfg(test)]` в модулях, `desktop/src/**/*.test.ts(x)` | `npm run test:core`, `npm test` |
 | Integration (ядро) | `Core` целиком на временной папке, секреты в памяти, сеть — заглушка | `app/*` тесты (`app::testing::fixture`) | `npm run test:core` |
 | Database | SQLCipher, миграции локальной схемы, восстановление, перенос | `db::`, `store::` | `npm run database:test` |
-| Backend (Supabase) | миграции, RLS, RPC, функции писем на одноразовом стенде | `supabase/tests/*.py`, `src-tauri/tests/stack.rs` | только CI `cloud.yml` (нужен Docker) |
+| Backend (Supabase) | миграции, RLS, RPC, функции писем на одноразовом стенде | `supabase/tests/*.py`, `src-tauri/tests/stack.rs` | CI `cloud.yml` (Docker) или контейнер без Docker: `STACK_BIN=<папка с auth и postgrest> supabase/tests/stack/up.sh` (docs/ON_PREMISE.md §1) |
 | Frontend | компоненты и состояние | Vitest + Testing Library | `npm test` |
 | UI | раскладка при размерах окна и масштабах | `scripts/screenshots.cjs` на демо-интерфейсе (сравнение снимков — позже) | `npm run shots` |
 | E2E | сценарии на настоящем ядре и стенде Supabase | `src-tauri/tests/stack.rs` (Scenario Runner удалён вместе с Beta, ADR-034) | CI `cloud.yml` |
