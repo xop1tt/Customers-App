@@ -155,6 +155,10 @@ def dep(name, kind, dev=False, eco=None):
         ([dep("vite", "minor", dev=True)], "npm_and_yarn", True),
         ([dep("tauri", "minor", eco="cargo")], "cargo", False),
         ([dep("rusqlite", "minor", eco="cargo")], "cargo", False),
+        ([dep("tokio-rustls", "minor", eco="cargo")], "cargo", False),   # TLS — вручную
+        ([dep("rustls", "patch", eco="cargo")], "cargo", False),
+        ([dep("hyper-rustls", "minor", eco="cargo")], "cargo", False),   # любой *-rustls
+        ([dep("rustls-pki-types", "patch", eco="cargo")], "cargo", False),
         ([dep("actions/checkout", "major")], "github_actions", False),  # major — всегда вручную
         ([dep("serde", "major", eco="cargo")], "cargo", False),
         ([dep("tauri", "patch", eco="cargo")], "cargo", False),     # Tauri никогда автоматически
@@ -473,6 +477,8 @@ def test_secret_scan_covers_pr_commits_and_full_history():
     assert "go install \"github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}\"" in text
     assert "--all" in text and "$BASE..$HEAD" in text and "--redact" in text and "--exit-code 1" in text
     assert "secrets." not in text
+    # исключения в PR — из базовой ветки, иначе PR мог бы разрешить себе утёкший секрет
+    assert 'git show "$BASE:.gitleaks.toml"' in text and "--config .gitleaks.toml" not in text
     uses = [s["uses"] for s in job["steps"] if "uses" in s]
     assert all(u.startswith("actions/") for u in uses), "сторонних actions нет"
 
