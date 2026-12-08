@@ -7,3 +7,5 @@ coverage/
 test-results/
 shots/
 *.tsbuildinfo
+dist-web/
+/config.json

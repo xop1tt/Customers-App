@@ -1,16 +1,30 @@
-// Связь с Rust-ядром: команды и события. Вне Tauri (браузер, тесты, скриншоты) подставляется демо-реализация.
+// Связь с Rust-ядром: команды и события. Веб-сборка (`npm run build:web`, ADR-109) ходит на сервер напрямую через
+// `api/web`; вне Tauri в остальных случаях (браузер разработчика, тесты, скриншоты) подставляется демо-реализация.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CmdError } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/** Веб-версия: сборка с `VITE_TARGET=web`. */
+export const isWeb = !isTauri && import.meta.env.VITE_TARGET === "web";
 
-type Mock = typeof import("./mock");
-let mock: Mock | null = null;
+interface Backend {
+  call(cmd: string, args: Record<string, unknown>): Promise<unknown>;
+  listen(event: string, handler: (p: unknown) => void): () => void;
+}
+let mock: Backend | null = null;
 
 export async function initBackend(): Promise<void> {
-  if (!isTauri) mock = await import("./mock");
+  if (isTauri || mock) return;
+  // Условие известно при сборке: в веб-сборку демо-данные не попадают, в остальные — веб-слой.
+  if (import.meta.env.VITE_TARGET === "web") {
+    const web = await import("./web/backend");
+    await web.init();
+    mock = web;
+  } else {
+    mock = await import("./mock");
+  }
 }
 
 export function toCmdError(e: unknown): CmdError {

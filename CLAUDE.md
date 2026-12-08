@@ -7,7 +7,7 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 
 | Путь | Что |
 |---|---|
-| `desktop/src` | интерфейс: React + TypeScript (`app/` экраны, `state/` хранилище, `api/` вызовы ядра и демо-бэкенды `mock*.ts`, `lib/` чистая логика, `ui/` кит, `styles/` токены) |
+| `desktop/src` | интерфейс: React + TypeScript (`app/` экраны, `state/` хранилище, `api/` вызовы ядра, веб-слой `api/web` (ADR-109) и демо-бэкенды `mock*.ts`, `lib/` чистая логика, `ui/` кит, `styles/` токены) |
 | `desktop/src-tauri/src` | Rust-ядро `customers_lib`: `commands.rs` (тонкие команды) → `app/` (Core), `workspace/` (CRM, команды `ws_*`), `search/` (генератор лидов), `cloud/` (Auth, синхронизация, Realtime), `secrets.rs` (Keychain/DPAPI), `db.rs`/`store.rs` (SQLCipher) |
 | `supabase/migrations` | схема PostgreSQL: RLS, RPC, триггеры. Источник истины для прав и инвариантов CRM |
 | `supabase/functions` | Edge Functions на Deno (письма, удаление аккаунта, неактивные аккаунты) |
@@ -27,7 +27,8 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 * Проект Supabase «Mirada» не трогать никогда.
 * Запись в Supabase Maksim делает сам по инструкции (SQL Editor / Dashboard): подтверждения инструментов Supabase
   ему недоступны. Чтение (`select`, advisors, список таблиц) можно выполнять самому.
-* Не делаем: Web-версию, мобильные приложения, Beta/Preview, AI-функции, enterprise-домены (ADR-033, 034, 039).
+* Не делаем: мобильные приложения, Beta/Preview, AI-функции, enterprise-домены (ADR-033, 034, 039). Веб-версия
+  делается пакетами W1–W5 (ADR-109, `docs/WEB.md`); её развёртывание и хостинг — только с «да» Maksim.
 * Этап 3 «Бизнес-CRM в приложении» (ADR-053, пакеты G0–G8): только приложение. Не добавлять миграции, Edge Functions,
   новые столбцы, сущности и RPC; не давать Maksim шагов по Supabase; **Actions → Migrate → push не запускать**, пока
   не исправлен `supabase/scripts/migrate.sh` (при пустой истории применит все миграции заново).
@@ -46,6 +47,7 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 |---|---|
 | типы, тесты интерфейса, ядро, release-check | `npm run check` |
 | только интерфейс | `npm run typecheck && npm test` |
+| веб-сборка | `npm run build:web` (→ `dist-web`; тесты веба на стенде — `docs/WEB.md` §5) |
 | только ядро | `npm run test:core` |
 | стиль Rust | `cargo fmt --check` и `cargo clippy --lib --bins -D warnings` (в `src-tauri`) |
 | зависимости Rust | `cargo deny check` (в `src-tauri`, настройки `deny.toml`; в CI обязательно) |
