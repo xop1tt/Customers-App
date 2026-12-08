@@ -326,6 +326,19 @@ impl WorkspaceStore {
         self.list(table, &q)
     }
 
+    /// Журнал задачи: события связанной записи с `payload.task_id` (комментарии, смены статуса, итоги звонков), новые первыми.
+    pub fn task_journal(&self, task: &Value) -> AppResult<Vec<Value>> {
+        let (Some(et), Some(eid), Some(tid)) = (task["entity_type"].as_str(), task["entity_id"].as_str(), task["id"].as_str()) else {
+            return Ok(Vec::new());
+        };
+        let mut st = self.conn.prepare(
+            "SELECT * FROM activities WHERE entity_type=?1 AND entity_id=?2 AND deleted_at IS NULL AND json_extract(payload, '$.task_id')=?3
+             ORDER BY occurred_at DESC, created_at DESC",
+        )?;
+        let rows = st.query_map(params![et, eid, tid], |r| Ok(row_json(&schema::ACTIVITIES, r)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn stage_history(&self, deal: &str) -> AppResult<Vec<Value>> {
         let mut st = self
             .conn
@@ -442,6 +455,23 @@ impl WorkspaceStore {
                     "INSERT INTO deal_stage_history(id, deal_id, from_stage_id, to_stage_id, changed_by, changed_at, local) VALUES(?1,?2,?3,?4,?5,?6,1)",
                     params![new_id(), id, current.as_ref().and_then(|r| r["stage_id"].as_str()), clean["stage_id"].as_str(), self.user_id, now_s],
                 )?;
+            }
+            // История задачи (ADR-103): смена статуса — системное событие в ленте связанной записи с `payload.task_id`.
+            // Отдельной таблицы нет: этап 3 не меняет схему базы, а события уже синхронизируются.
+            if let (true, Some(cur), Some(to)) = (e.table == "tasks", current.as_ref(), clean.get("status").and_then(Value::as_str)) {
+                if let (Some(et), Some(eid)) = (merged.get("entity_type").and_then(Value::as_str), merged.get("entity_id").and_then(Value::as_str)) {
+                    let from = cur["status"].as_str().unwrap_or("todo");
+                    let mut a = Map::new();
+                    a.insert("type".into(), json!("system"));
+                    a.insert("occurred_at".into(), json!(now_s));
+                    a.insert("summary".into(), json!(format!("Статус задачи: {} → {}", task_status_ru(from), task_status_ru(to))));
+                    a.insert("payload".into(), json!({"task_id": id, "task_event": "status", "from": from, "to": to}));
+                    a.insert("entity_type".into(), json!(et));
+                    a.insert("entity_id".into(), json!(eid));
+                    let aid = new_id();
+                    write_row(c, &schema::ACTIVITIES, &self.workspace_id, &self.user_id, &aid, None, &a, &now_s)?;
+                    enqueue(c, "activities", &aid, "upsert", &a, &now_s, 0)?;
+                }
             }
             Ok(())
         })?;
@@ -1116,6 +1146,17 @@ fn pending_fields(c: &Connection, table: &str, id: &str) -> AppResult<Map<String
         }
     }
     Ok(out)
+}
+
+/// Название статуса задачи для записи в историю (как в интерфейсе).
+fn task_status_ru(s: &str) -> &str {
+    match s {
+        "todo" => "К выполнению",
+        "in_progress" => "В работе",
+        "done" => "Готово",
+        "cancelled" => "Отменена",
+        other => other,
+    }
 }
 
 /// Новая операция или слияние с ещё не отправлявшейся операцией той же записи.

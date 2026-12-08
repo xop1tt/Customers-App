@@ -39,6 +39,13 @@ export function buildTimeline(sources: TimelineSource[], stageName: (id: string 
     for (const a of card.activities ?? []) {
       if (a.deleted_at) continue;
       const type = String(a.type ?? "custom");
+      // События задачи (комментарии, смены статуса, звонки; ADR-103) открывают саму задачу.
+      const p = (a.payload && typeof a.payload === "object" ? a.payload : {}) as { task_id?: unknown; task_event?: unknown };
+      if (typeof p.task_id === "string") {
+        const label = p.task_event === "comment" ? "Комментарий к задаче" : p.task_event === "status" ? "Задача" : `Задача: ${(ENUMS["activities.type"]?.[type] ?? type).toLowerCase()}`;
+        push({ key: `activity:${a.id}`, at: String(a.occurred_at ?? a.created_at), kind: p.task_event === "comment" ? "comment" : "activity", icon: p.task_event === "comment" ? "chat" : ACTIVITY_ICON[type] ?? "dot", label, text: String(a.summary ?? ""), who: a.created_by, source, open: { table: "tasks", id: p.task_id } });
+        continue;
+      }
       push({ key: `activity:${a.id}`, at: String(a.occurred_at ?? a.created_at), kind: "activity", icon: ACTIVITY_ICON[type] ?? "dot", label: ENUMS["activities.type"]?.[type] ?? type, text: String(a.summary ?? ""), who: a.created_by, source, open: self });
     }
     for (const t of card.tasks ?? []) {

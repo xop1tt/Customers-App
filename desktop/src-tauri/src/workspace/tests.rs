@@ -189,6 +189,36 @@ fn tasks_completed_at_and_overdue_collection() {
 }
 
 #[test]
+fn task_status_changes_are_logged_to_the_linked_record() {
+    let (_d, s) = open();
+    let c = s.save("companies", None, &m(json!({"name": "Ромашка"}))).unwrap();
+    let t = s.save("tasks", None, &m(json!({"title": "Позвонить", "entity_type": "company", "entity_id": id(&c)}))).unwrap();
+    assert!(s.task_journal(&t).unwrap().is_empty(), "создание задачи — не смена статуса");
+    s.save("tasks", Some(&id(&t)), &m(json!({"status": "in_progress"}))).unwrap();
+    let t = s.save("tasks", Some(&id(&t)), &m(json!({"status": "done"}))).unwrap();
+    // Повтор того же статуса ничего не пишет.
+    s.save("tasks", Some(&id(&t)), &m(json!({"status": "done"}))).unwrap();
+    let j = s.task_journal(&t).unwrap();
+    assert_eq!(j.len(), 2);
+    let last = j.iter().find(|a| a["payload"]["to"] == "done").unwrap();
+    assert_eq!(last["type"], "system");
+    assert_eq!(last["payload"]["from"], "in_progress");
+    assert_eq!(last["payload"]["task_event"], "status");
+    assert_eq!(last["entity_id"], id(&c));
+    assert_eq!(last["summary"], "Статус задачи: В работе → Готово");
+    // Событие уходит на сервер обычной операцией.
+    assert!(s.pending_ops(50).unwrap().iter().any(|o| o.entity == "activities" && o.fields["payload"]["task_event"] == "status"));
+    // Комментарий к задаче — событие той же записи с task_id; чужие события в журнал не попадают.
+    s.save("activities", None, &m(json!({"type": "custom", "summary": "Перезвонить после обеда", "entity_type": "company", "entity_id": id(&c), "payload": {"task_id": id(&t), "task_event": "comment"}}))).unwrap();
+    s.save("activities", None, &m(json!({"type": "call", "summary": "Звонок", "entity_type": "company", "entity_id": id(&c), "payload": {}}))).unwrap();
+    assert_eq!(s.task_journal(&t).unwrap().len(), 3);
+    // Задача без связи журнала не ведёт.
+    let free = s.save("tasks", None, &m(json!({"title": "Без клиента"}))).unwrap();
+    let free = s.save("tasks", Some(&id(&free)), &m(json!({"status": "done"}))).unwrap();
+    assert!(s.task_journal(&free).unwrap().is_empty());
+}
+
+#[test]
 fn soft_delete_restore_and_edit_of_deleted() {
     let (_d, s) = open();
     let c = s.save("companies", None, &m(json!({"name": "Удаляемая"}))).unwrap();

@@ -100,8 +100,9 @@ export function DiscussDialog({ type, id, title, onClose }: { type: ChatCardType
               {shownGroups.length > 0 && <li className="pick-head faint">Групповые обсуждения</li>}
               {shownGroups.map((c) => (
                 <li key={c.id} className="pick-row">
+                  <span className="pick-ico" aria-hidden><Icon name="users" size={12} /></span>
                   <Checkbox checked={picked({ kind: "chat", id: c.id })} onChange={(v) => toggle({ kind: "chat", id: c.id }, v)} label={c.title ?? "Обсуждение"} />
-                  <span className="faint ellipsis grow" style={{ textAlign: "right" }}><Icon name="users" size={12} /> {c.participants.filter((p) => p.active).length}</span>
+                  <span className="faint ellipsis grow" style={{ textAlign: "right" }}>{`Участников: ${c.participants.filter((p) => p.active).length}`}</span>
                 </li>
               ))}
               {shownPeople.length > 0 && <li className="pick-head faint">Личные сообщения</li>}

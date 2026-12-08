@@ -7,13 +7,15 @@ import { DISCUSSABLE, DiscussDialog } from "./Discuss";
 import { AttachmentsSection } from "./Attachments";
 import { canMerge, MergeDialog, MergeUndo } from "./MergeDialog";
 import { CommsBar, NextStep } from "./Comms";
+import { TaskJournal, TaskNextStep } from "./TaskFlow";
+import { flowState, journalOf } from "../../lib/taskFlow";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import type { ChatCardType, CrmRecord, WsCard, WsConflict } from "../../api/types";
 import { byTable, can, cellText, CURRENCIES, ENUMS, ENTITIES, type EntityMeta, type FieldMeta, fromInput, type Lookup, memberName, STATUS_TONE, toInput } from "../../lib/crm";
 import { fullRu, money, shortRelative } from "../../lib/format";
 import { buildTimeline, filterTimeline, relatedForTimeline, type TimelineFilter, type TimelineSource } from "../../lib/timeline";
-import { Button, EmptyState, Field, IconButton, Notice, Segmented, Select, Spinner, Tabs, Tag, TextArea, TextInput } from "../../ui/kit";
+import { Avatar, Button, EmptyState, Field, IconButton, Notice, Segmented, Select, Spinner, Tabs, Tag, TextArea, TextInput } from "../../ui/kit";
 import { Icon } from "../../ui/icons";
 import { confirmDialog } from "../../ui/overlay";
 import { attempt, openRecord, toast, useStore } from "../../state/store";
@@ -21,7 +23,7 @@ import { actionsFor, actionUrl } from "../../state/market";
 import { openLink } from "../../state/actions";
 import { defaultStage, stagesOf, useLookup, useWsQuery } from "./useCrm";
 
-type Tab = "overview" | "feed" | "tasks";
+type Tab = "overview" | "feed" | "tasks" | "history";
 
 export function CrmCard() {
   const record = useStore((s) => s.record);
@@ -42,7 +44,7 @@ function FieldInput({ f, e, value, lk, onCommit, disabled, pipeline }: { f: Fiel
     <Select value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(v) => onCommit(v || null)} options={allowEmpty ? [none, ...options] : options} width="100%" />
   );
   switch (f.kind) {
-    case "member": return select(lk.members.map((m) => ({ value: m.userId, label: m.displayName })));
+    case "member": return select(lk.members.map((m) => ({ value: m.userId, label: m.displayName, lead: <Avatar name={m.displayName} src={m.avatarPath} size={18} /> })));
     case "enum": return select(Object.entries(ENUMS[`${e.table}.${f.name}`] ?? {}).map(([v, label]) => ({ value: v, label })), false);
     case "currency": return select(CURRENCIES.map((c) => ({ value: c, label: c })), false);
     case "company": return select([...lk.companies.values()].filter((c) => !c.deleted_at).map((c) => ({ value: c.id, label: String(c.name ?? "") })));
@@ -177,8 +179,11 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
     await attempt(() => api.wsDelete(e.table, id));
   };
 
+  const journal = e.type === "task" ? journalOf(data.activities, id) : [];
+  const flow = e.type === "task" ? flowState(r, journal) : null;
   const tabs: { id: Tab; label: string }[] = [{ id: "overview", label: "Обзор" }];
   if (e.type !== "task") tabs.push({ id: "feed", label: "Лента" }, { id: "tasks", label: `Задачи${data.tasks?.length ? ` · ${data.tasks.length}` : ""}` });
+  else tabs.push({ id: "history", label: `История${journal.length ? ` · ${journal.length}` : ""}` });
 
   return (
     <div className="inspector-body">
@@ -187,6 +192,7 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
           <div className="row insp-tags">
             <Tag><Icon name={e.icon} size={12} /> {e.one}</Tag>
             {status && <Tag tone={STATUS_TONE[String(r.status)] ?? "gray"}>{status}</Tag>}
+            {flow?.label && <Tag tone={flow.step === "recall" ? "orange" : flow.step === "reached" ? "green" : "blue"} icon={flow.step === "email" ? "mail" : "phone"}>{flow.label}</Tag>}
             {e.type === "deal" && typeof r.amount === "number" && <Tag tone="blue">{money(r.amount, String(r.currency ?? "RUB"))}</Tag>}
             {r.archived_at && <Tag icon="archive">В архиве</Tag>}
             {r.deleted_at && <Tag tone="red" icon="trash">Удалено</Tag>}
@@ -228,7 +234,9 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
         <div className="insp-sections">
           {(e.type === "company" || e.type === "contact") && <MergeUndo table={e.table} id={id} />}
           {data.conflicts.map((c) => <ConflictNotice key={c.id} c={c} e={e} lk={lk} />)}
+          {tab === "overview" && e.type === "task" && <TaskNextStep task={r} journal={journal} lk={lk} editable={editable} />}
           {tab === "overview" && <Overview e={e} data={data} lk={lk} editable={editable} save={save} />}
+          {tab === "history" && <TaskJournal task={r} journal={journal} lk={lk} />}
           {tab === "feed" && <Feed e={e} data={data} lk={lk} />}
           {tab === "tasks" && <Tasks e={e} id={id} tasks={data.tasks ?? []} lk={lk} />}
         </div>
