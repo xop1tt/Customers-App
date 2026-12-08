@@ -148,10 +148,15 @@ def dep(name, kind, dev=False, eco=None):
         ([dep("vitest", "minor", dev=True)], "npm_and_yarn", True),
         ([dep("actions/cache", "minor")], "github_actions", True),
         ([dep("actions/cache", "patch")], "github_actions", True),
-        ([dep("react", "minor")], "npm_and_yarn", False),            # production minor — вручную
-        ([dep("serde", "minor", eco="cargo")], "cargo", False),
-        ([dep("typescript", "minor", dev=True)], "npm_and_yarn", False),
-        ([dep("vite", "minor", dev=True)], "npm_and_yarn", False),
+        ([dep("react", "minor")], "npm_and_yarn", True),             # minor любых зависимостей — после зелёных проверок
+        ([dep("serde", "minor", eco="cargo")], "cargo", True),
+        ([dep("pytest", "minor", dev=True)], "pip", True),
+        ([dep("typescript", "minor", dev=True)], "npm_and_yarn", True),
+        ([dep("vite", "minor", dev=True)], "npm_and_yarn", True),
+        ([dep("tauri", "minor", eco="cargo")], "cargo", False),
+        ([dep("rusqlite", "minor", eco="cargo")], "cargo", False),
+        ([dep("actions/checkout", "major")], "github_actions", False),  # major — всегда вручную
+        ([dep("serde", "major", eco="cargo")], "cargo", False),
         ([dep("tauri", "patch", eco="cargo")], "cargo", False),     # Tauri никогда автоматически
         ([dep("tauri-plugin-dialog", "patch", eco="cargo")], "cargo", False),
         ([dep("@tauri-apps/api", "patch")], "npm_and_yarn", False),
@@ -373,3 +378,121 @@ def test_migrations_are_applied_only_manually_after_the_stand_and_approval():
     assert "supabase/tests/stack/up.sh" in runs and "test_migrations.py" in runs
     assert apply["needs"] == "stand" and apply["environment"] == "database"
     assert "supabase/scripts/migrate.sh" in " ".join(s.get("run", "") for s in apply["steps"])
+
+
+# ---------------------------------------------------------------- лишние проверки не запускаются, секреты ищутся
+
+def _changes_script(name):
+    return next(s for s in load(name)["jobs"]["changes"]["steps"] if s.get("id") == "diff")["run"]
+
+
+def _run_changes(name, files, tmp_path):
+    """Прогоняет скрипт задачи changes на временном git-репозитории с указанными изменёнными файлами."""
+    if not (shutil.which("bash") and shutil.which("git")):
+        pytest.skip("нужны bash и git")
+    git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    for f in files:
+        p = tmp_path / f
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8")
+    git("add", "-A")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "change")
+    out = tmp_path / "out.txt"
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _changes_script(name)], cwd=tmp_path, check=True,
+                   env={**os.environ, "EVENT": "pull_request", "BASE": base, "GITHUB_OUTPUT": str(out)})
+    return dict(line.split("=", 1) for line in out.read_text().split())
+
+
+@pytest.mark.parametrize(
+    "files,relevant,core",
+    [
+        (["desktop/src/app/App.tsx"], "true", "false"),           # только интерфейс: ядро и сборки macOS/Windows не нужны
+        (["desktop/package-lock.json"], "true", "false"),
+        (["desktop/src-tauri/src/lib.rs"], "true", "true"),
+        (["desktop/src-tauri/Cargo.lock"], "true", "true"),
+        (["supabase/migrations/1.sql"], "true", "true"),
+        ([".github/workflows/desktop.yml"], "true", "true"),
+        (["docs/ci.md", "README.md"], "false", "false"),
+        (["desktop/src-tauri/README.md"], "false", "false"),      # документация внутри desktop/ ничего не запускает
+        (["requirements-dev.txt"], "false", "false"),
+    ],
+)
+def test_desktop_checks_only_what_changed(files, relevant, core, tmp_path):
+    assert _run_changes("desktop.yml", files, tmp_path) == {"relevant": relevant, "core": core}
+
+
+def test_core_jobs_need_core_changes_and_run_in_parallel():
+    jobs = load("desktop.yml")["jobs"]
+    for name in ("rust", "build"):
+        assert "needs.changes.outputs.core == 'true'" in jobs[name]["if"], name
+    assert jobs["build"]["needs"] == "changes", "сборка не ждёт тестов: время PR — самая долгая задача"
+    assert "core" in jobs["changes"]["outputs"]
+
+
+@pytest.mark.parametrize(
+    "files,relevant",
+    [
+        (["desktop/src/app/App.tsx"], "true"),
+        (["desktop/src-tauri/src/lib.rs"], "true"),
+        (["desktop/src/lib/x.test.ts"], "false"),
+        (["desktop/src/golden/__snapshots__/a.snap"], "false"),
+        (["docs/E2E.md"], "false"),
+    ],
+)
+def test_e2e_runs_only_when_the_built_app_changes(files, relevant, tmp_path):
+    assert _run_changes("e2e.yml", files, tmp_path) == {"relevant": relevant}
+
+
+def test_e2e_live_run_is_weekly():
+    cron = load("e2e.yml")[True]["schedule"][0]["cron"]
+    assert cron.split()[4] != "*", "проверки с настоящей сетью раз в неделю, а не каждую ночь"
+
+
+def test_codeql_skips_unchanged_languages_but_always_reports():
+    wf = load("codeql.yml")
+    assert "paths" not in (wf[True]["pull_request"] or {}) and "paths-ignore" not in (wf[True]["pull_request"] or {})
+    steps = wf["jobs"]["analyze"]["steps"]
+    changes = next(s for s in steps if s.get("id") == "changes")
+    for lang in ("actions", "python", "javascript-typescript", "rust"):
+        assert f"{lang})" in changes["run"], lang
+    for s in steps:
+        if "codeql-action" in s.get("uses", ""):
+            assert s["if"] == "steps.changes.outputs.relevant == 'true'"
+
+
+def test_secret_scan_covers_pr_commits_and_full_history():
+    wf = load("secret-scan.yml")
+    assert {"pull_request", "push", "schedule"} <= set(wf[True]) and "pull_request_target" not in wf[True]
+    assert "paths" not in (wf[True]["pull_request"] or {}), "обязательная проверка всегда получает статус"
+    job = wf["jobs"]["gitleaks"]
+    assert job["name"] == "Secret scan" and "permissions" not in job
+    checkout = next(s for s in job["steps"] if "actions/checkout" in s.get("uses", ""))
+    assert checkout["with"]["fetch-depth"] == 0, "нужна вся история"
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", job["env"]["GITLEAKS_VERSION"]), "версия закреплена"
+    text = (WF / "secret-scan.yml").read_text(encoding="utf-8")
+    assert "go install \"github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}\"" in text
+    assert "--all" in text and "$BASE..$HEAD" in text and "--redact" in text and "--exit-code 1" in text
+    assert "secrets." not in text
+    uses = [s["uses"] for s in job["steps"] if "uses" in s]
+    assert all(u.startswith("actions/") for u in uses), "сторонних actions нет"
+
+
+def test_gitleaks_config_extends_defaults_and_allows_only_test_values():
+    cfg = (ROOT / ".gitleaks.toml").read_text(encoding="utf-8")
+    assert "useDefault = true" in cfg
+    assert "paths" not in cfg, "исключаются конкретные тестовые значения, а не целые файлы"
+
+
+def test_dependabot_waits_before_offering_fresh_releases():
+    cfg = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    for u in cfg["updates"]:
+        c = u["cooldown"]
+        if u["package-ecosystem"] == "github-actions":
+            # Dependabot не поддерживает semver-*-days для Actions: только общая задержка.
+            assert set(c) == {"default-days"} and c["default-days"] >= 7
+            continue
+        assert c["semver-patch-days"] >= 3 and c["semver-minor-days"] >= 7 and c["semver-major-days"] >= 14, u["package-ecosystem"]
+        assert u["schedule"]["interval"] in {"weekly", "monthly"}

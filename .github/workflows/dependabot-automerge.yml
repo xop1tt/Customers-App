@@ -4,9 +4,11 @@ name: Dependabot auto-merge
 # пройдут все обязательные проверки ветки main (branch protection / ruleset): этот workflow ничего не сливает сам.
 #
 # Политика (проверяется по метаданным каждой обновляемой зависимости, код PR не скачивается и не запускается):
-#   * patch-обновления любых зависимостей, кроме Tauri, Rust-инструментария, базы данных и криптографии;
-#   * minor только для GitHub Actions и dev-зависимостей (кроме typescript, vite, plugin-react);
-#   * всё остальное (major, неизвестный тип, Tauri, SQLCipher/криптография, production minor) остаётся для ручного подтверждения.
+#   * patch и minor любых зависимостей (npm, Cargo, pip, GitHub Actions, production и dev) — их совместимость
+#     по semver обещана, а сломанную сборку, типы, тесты и E2E ловят обязательные проверки;
+#   * вручную: major (по определению ломают API: jiff 1.0, windows-core), Tauri (версии крейта и @tauri-apps/*
+#     должны совпадать, а Dependabot присылает их разными PR) и база данных/криптография (ошибка там может
+#     незаметно для тестов испортить уже зашифрованные данные пользователей), а также неизвестный тип обновления.
 # Если после нового коммита PR перестал подходить под политику, ранее включённое автослияние снимается.
 #
 # Безопасность: pull_request_target нужен, чтобы токен мог включить автослияние; код из PR при этом не выполняется
@@ -45,22 +47,14 @@ jobs:
         name: Evaluate update policy
         env:
           METADATA: ${{ steps.meta.outputs.updated-dependencies-json }}
-          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
         run: |
           set -euo pipefail
           # Эти компоненты обновляются только вручную, при любом типе обновления.
           hard_deny='^(tauri($|-)|@tauri-apps/|wry$|tao$|rustc$|rust-toolchain$|rusqlite$|libsqlite3-sys$|sha2$|hmac$|pbkdf2$|rand($|_core$)|ring$|rustls|webpki|openssl|aes($|-)|argon2|chacha20)'
-          # Инструменты сборки интерфейса: minor тоже вручную.
-          minor_deny='^(typescript$|vite$|@vitejs/)'
-          verdict=$(printf '%s' "${METADATA:-[]}" | jq -r --arg eco "${ECOSYSTEM:-}" --arg hard "$hard_deny" --arg minor "$minor_deny" '
-            def eco: (.packageEcosystem // $eco);
-            def dev: (.dependencyType == "direct:development");
+          verdict=$(printf '%s' "${METADATA:-[]}" | jq -r --arg hard "$hard_deny" '
             def ok:
               (.dependencyName | test($hard) | not) and
-              ( .updateType == "version-update:semver-patch"
-                or ( .updateType == "version-update:semver-minor"
-                     and ( eco == "github_actions"
-                           or ( dev and (.dependencyName | test($minor) | not) ) ) ) );
+              (.updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor");
             if length == 0 then "deny:нет данных об обновляемых зависимостях"
             elif all(.[]; ok) then "allow"
             else "deny:" + ([.[] | select(ok | not) | "\(.dependencyName) (\(.updateType))"] | join(", ")) end')

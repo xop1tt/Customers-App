@@ -1,7 +1,9 @@
 name: CodeQL
 
-# Быстрый анализ кода в каждом PR: Actions, Python, TypeScript (интерфейс и функции Supabase) и Rust (ядро приложения).
+# Анализ кода: Actions, Python, TypeScript (интерфейс и функции Supabase) и Rust (ядро приложения).
 # Этим языкам сборка не нужна (build-mode: none), поэтому каждый занимает несколько минут на Linux.
+# В PR язык анализируется, только если в нём есть изменения; иначе задача сразу завершается успехом, чтобы
+# обязательные проверки «Analyze (…)» всегда получали статус. В main и раз в неделю анализируется всё.
 # Заменяет «default setup» CodeQL в настройках репозитория; одновременно они работать не могут.
 on:
   push:
@@ -35,10 +37,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      - id: changes
+        name: Files of this language changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "relevant=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          case "$LANGUAGE" in
+            actions) re='^\.github/(workflows|actions)/' ;;
+            python) re='(\.py$|^requirements[^/]*\.txt$|^pyproject\.toml$)' ;;
+            javascript-typescript) re='\.(js|cjs|mjs|jsx|ts|tsx|mts|cts|html|vue)$|(^|/)package(-lock)?\.json$|(^|/)deno\.(json|lock)$' ;;
+            rust) re='(\.rs$|(^|/)Cargo\.(toml|lock)$)' ;;
+            *) re='.' ;;
+          esac
+          if git diff --name-only "$BASE" HEAD | grep -Eq "$re|^\.github/workflows/codeql\.yml$"; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo "Файлов на языке $LANGUAGE в PR нет: анализ не нужен."
+          fi
+      - if: steps.changes.outputs.relevant == 'true'
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - if: steps.changes.outputs.relevant == 'true'
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
