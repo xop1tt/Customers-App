@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Робот сортировки отчётов о сбоях (ADR-105, workflow `crash-triage.yml`).
+"""Робот сортировки отчётов о сбоях (ADR-106, workflow `crash-triage.yml`).
 
 Приложение ставит в начало обращения метку `<!-- customers-crash: <отпечаток> -->` (desktop/src-tauri/src/reports.rs).
 Робот:

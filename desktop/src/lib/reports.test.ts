@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CrmRecord, StageChange } from "../api/types";
-import { byOwner, funnel, lostReasons, NO_REASON, percent, periodStart, sums, summary } from "./reports";
+import { byOwner, customRange, funnel, lostReasons, NO_REASON, percent, periodStart, sums, summary } from "./reports";
 
 const P = "p1";
 const st = (id: string, position: number, kind = "open"): CrmRecord => ({ id, pipeline_id: P, position, kind, name: id }) as unknown as CrmRecord;
@@ -65,6 +65,22 @@ describe("отчёты: итоги", () => {
     expect(s.cycleDays).toBeCloseTo(15);
     expect(s.openSums).toEqual([["RUB", 300]]);
     expect(summary([], P, from)).toMatchObject({ winRate: null, cycleDays: null, wonSums: [] });
+  });
+
+  it("интервал между датами: обе даты включительно, перепутанные меняются местами, пустая граница — без ограничения", () => {
+    const r = customRange("2026-11-06", "2026-11-05");
+    expect(r).toEqual({ from: new Date(2026, 10, 5), to: new Date(2026, 10, 7) });
+    const local = (d: string) => new Date(`${d}T12:00:00`).toISOString();
+    const ds = [
+      deal("a", { status: "lost", closed_at: local("2026-11-04") }),
+      deal("b", { status: "lost", closed_at: local("2026-11-05") }),
+      deal("c", { status: "won", closed_at: local("2026-11-06"), created_at: local("2026-11-06") }),
+      deal("d", { status: "won", closed_at: local("2026-11-07") }),
+    ];
+    expect(summary(ds, P, r)).toMatchObject({ won: 1, lost: 1, created: 1 });
+    expect(summary(ds, P, customRange("", "2026-11-05"))).toMatchObject({ won: 0, lost: 2 });
+    expect(summary(ds, P, customRange("2026-11-06", ""))).toMatchObject({ won: 2, lost: 0 });
+    expect(summary(ds, P, customRange("", ""))).toMatchObject({ won: 2, lost: 2 });
   });
 
   it("причины проигрыша объединяются без учёта регистра и пробелов, пустая — «не указана»", () => {

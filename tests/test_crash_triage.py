@@ -1,4 +1,4 @@
-"""Робот сортировки отчётов о сбоях (.github/scripts/crash_triage.py, ADR-105) на поддельном API GitHub."""
+"""Робот сортировки отчётов о сбоях (.github/scripts/crash_triage.py, ADR-106) на поддельном API GitHub."""
 import importlib.util
 import re
 from pathlib import Path

@@ -55,7 +55,7 @@ function WorkspacePanel() {
   }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".popover, .scrim")) { e.stopPropagation(); if (page) setPage(null); else close(); }
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".popover, .scrim, .settings-scrim")) { e.stopPropagation(); if (page) setPage(null); else close(); }
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
@@ -80,9 +80,8 @@ function WorkspacePanel() {
       { id: "connectors", title: "Коннекторы", hint: "Подключения сторонних компаний.", icon: "link", tone: "purple", show: true, go: () => { close(); openMarket(); } },
     ] },
     { title: "Данные и безопасность", tiles: [
-      { id: "sync", title: "Синхронизация", hint: "Состояние, очередь изменений, конфликты.", icon: "refresh", tone: "orange", tag: ws.pending > 0 ? `ждут отправки: ${integer(ws.pending)}` : "без очереди", show: true, go: () => setPage("sync") },
       { id: "audit", title: "Журнал действий", hint: "Кто и что менял.", icon: "history", tone: "orange", show: perms.includes("audit.view"), go: () => setAudit(true) },
-      { id: "export", title: "Экспорт и копии", hint: "Выгрузка CRM, резервные копии.", icon: "download", tone: "orange", show: true, go: () => { close(); openSettings("data"); } },
+      { id: "export", title: "Экспорт и копии", hint: "Выгрузка CRM, резервные копии.", icon: "download", tone: "orange", show: true, go: () => openSettings("data") },
       { id: "danger", title: canDanger ? "Опасная зона" : "Выход", hint: canDanger ? "Передача владения, выход, удаление." : "Покинуть рабочее пространство.", icon: "alert", tone: "red", show: showDanger, go: () => setPage("danger") },
     ] },
   ] : [];
@@ -97,7 +96,13 @@ function WorkspacePanel() {
           <strong className="ellipsis">{page ? TITLES[page] : current?.name ?? "Рабочее пространство"}</strong>
           <span className="faint ellipsis" style={{ fontSize: "var(--fs-sm)" }}>{page ? current?.name : "Рабочее пространство"}{current ? ` · ${current.roleName}` : ""}</span>
         </span>
-        {ws?.pending ? <Tag tone="orange">Ждут отправки: {integer(ws.pending)}</Tag> : null}
+        {ws && current && page !== "sync" && (
+          <button type="button" className={`ws-sync-btn${ws.pending > 0 ? " pending" : ""}`} onClick={() => setPage("sync")}
+            aria-label={ws.pending > 0 ? `Синхронизация: ждут отправки ${integer(ws.pending)}` : "Синхронизация"} title={ws.pending > 0 ? `Синхронизация · ждут отправки: ${integer(ws.pending)}` : "Синхронизация"}>
+            <Icon name="refresh" size={15} />
+            {ws.pending > 0 && <span className="ws-sync-count">{integer(ws.pending)}</span>}
+          </button>
+        )}
         <IconButton icon="x" tip="Закрыть" onClick={close} />
       </header>
       <div className="ws-panel-body">

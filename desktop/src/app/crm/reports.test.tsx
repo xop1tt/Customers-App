@@ -67,4 +67,15 @@ describe("экран «Отчёты»", () => {
     expect(within(staff).getByRole("columnheader", { name: "Задачи" })).toBeTruthy();
     expect(within(staff).getByText("Алексей").closest("tr")!.textContent).toMatch(/1/);
   });
+
+  it("«Интервал» показывает поля дат и считает итоги только между ними", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    render(<ReportsPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Интервал" }));
+    const range = screen.getByRole("group", { name: "Интервал отчёта" });
+    fireEvent.change(within(range).getByLabelText("Начало интервала"), { target: { value: "2020-01-01" } });
+    fireEvent.change(within(range).getByLabelText("Конец интервала"), { target: { value: "2020-01-31" } });
+    expect(screen.getByText("с 1 января 2020 г. по 31 января 2020 г.")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Итоги периода" })).getByRole("listitem", { name: "Новых сделок" })).toHaveTextContent(/^0|\b0\b/);
+  });
 });

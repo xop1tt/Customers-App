@@ -53,7 +53,7 @@ def test_elevated_permissions_only_in_expected_jobs():
     allowed = {"release.yml": {"publish"}, "dependabot-automerge.yml": {"automerge"}, "wiki.yml": {"publish"},
                # CodeQL загружает результаты во вкладку Security.
                "codeql.yml": {"analyze"},
-               # Робот сортировки отчётов о сбоях ставит ярлыки, комментирует и открывает задачи (ADR-105).
+               # Робот сортировки отчётов о сбоях ставит ярлыки, комментирует и открывает задачи (ADR-106).
                "crash-triage.yml": {"triage"},
                }
     for f in WF.glob("*.yml"):

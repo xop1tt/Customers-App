@@ -1,12 +1,13 @@
 // Редакторы воронок и ролей рабочего пространства. Воронки — обычные записи CRM (синхронизируются как остальные), роли — серверные (облако).
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import type { CrmRecord, RecordScope, WsRole } from "../../api/types";
 import { Button, Checkbox, Group, IconButton, Notice, NumberInput, Select, SettingRow, Tag, TextInput } from "../../ui/kit";
 import { Dialog, confirmDialog } from "../../ui/overlay";
 import { attempt, refreshWorkspace, useStore } from "../../state/store";
 import { useWsQuery } from "./useCrm";
+import { canSetScope, defaultScope, missingDefaults, scopeOf } from "../../lib/roleScope";
 
 const KINDS = [
   { value: "open", label: "В работе" },
@@ -130,11 +131,28 @@ export function RolesEditor({ onClose }: { onClose: () => void }) {
   const reload = async () => { setSaved((n) => n + 1); await refreshWorkspace(); };
   const myRole = ws.workspaces.find((w) => w.id === ws.active)?.role;
   const [scopes, setScopes] = useState<Record<string, RecordScope>>({});
+  const scopeAdmin = can && canSetScope(myRole);
+  // Видимость, которую ещё никто не выбирал, владелец или администратор сохраняет умолчанием по роли один раз:
+  // до этого сервер показывал бы такой роли все записи.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!data || seeded.current) return;
+    seeded.current = true;
+    if (data.scopesLoaded === false) return; // не знаем, что сохранено — ничего не перезаписываем
+    const todo = missingDefaults(data.roles, myRole, myRank);
+    if (!todo.length) return;
+    void (async () => {
+      const done: Record<string, RecordScope> = {};
+      for (const t of todo) if (await attempt(() => api.wsSetRoleScope(t.key, t.scope))) done[t.key] = t.scope;
+      setScopes((cur) => ({ ...done, ...cur }));
+    })();
+  }, [data, myRole, myRank]);
 
   return (
     <Dialog title="Роли" onClose={onClose} width={640}>
       {error && <Notice tone="error">{error}</Notice>}
       {!can && <Notice tone="warn">Менять роли может участник с правом «Создавать и менять свои роли».</Notice>}
+      {!scopeAdmin && <Notice tone="info">Какие записи видит роль, выбирают владелец и администратор.</Notice>}
       <Group title="Роли рабочего пространства" key={saved} action={can ? <Button small icon="plus" onClick={() => setEdit({ key: "", name: "", rank: Math.max(0, myRank - 10), system: false, permissions: ["records.view"], isNew: true })}>Новая роль</Button> : undefined}>
         <ul className="ws-member-list">
           {roles.map((r) => (
@@ -144,8 +162,8 @@ export function RolesEditor({ onClose }: { onClose: () => void }) {
                 <span className="faint" style={{ fontSize: "var(--fs-sm)" }}>ранг {r.rank} · разрешений: {r.permissions.length}</span>
               </span>
               {r.rank >= 100 ? <span className="faint">видит все записи</span> : (
-                <Select small value={scopes[r.key] ?? r.scope ?? "all"} options={SCOPES} label={`Какие записи видит роль «${r.name}»`}
-                  disabled={!can || r.rank >= myRank || (myRank < 100 && r.key === myRole)}
+                <Select small value={scopes[r.key] ?? scopeOf(r)} options={SCOPES.map((o) => (o.value === defaultScope(r) ? { ...o, hint: "по умолчанию" } : o))} label={`Какие записи видит роль «${r.name}»`}
+                  disabled={!scopeAdmin || r.rank >= myRank || (myRank < 100 && r.key === myRole)}
                   onChange={async (v) => { if (await attempt(() => api.wsSetRoleScope(r.key, v))) setScopes((cur) => ({ ...cur, [r.key]: v })); }} />
               )}
               {can && !r.system && r.rank < myRank && (
