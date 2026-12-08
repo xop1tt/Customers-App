@@ -19,10 +19,10 @@ async function clearDeals() {
 }
 
 describe("мастер первого запуска", () => {
-  it("идёт по шагам макета: компания, воронка, клиенты, связь", async () => {
+  it("идёт по шагам макета: компания, воронка, клиенты, связь, диагностика", async () => {
     const details = vi.spyOn(api, "wsSetLocalDetails");
     render(<Welcome />);
-    expect(screen.getByText("Шаг 1 из 5")).toBeTruthy();
+    expect(screen.getByText("Шаг 1 из 6")).toBeTruthy();
     expect(screen.getByText("Клиенты и сделки")).toBeTruthy();
     click("Начать");
 
@@ -48,6 +48,15 @@ describe("мастер первого запуска", () => {
 
     await screen.findByRole("heading", { name: "Звонки и письма" });
     fireEvent.change(screen.getByLabelText("Подпись в письмах"), { target: { value: "Алексей, Студия «Пиксель»" } });
+    click("Далее");
+
+    // Отправка отчётов разработчику (ADR-105): видно, что и куда уходит, и можно отказаться.
+    await screen.findByRole("heading", { name: "Помощь в исправлении ошибок" });
+    expect(screen.getByText(/Данных клиентов и сделок/)).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Спрашивать после сбоя/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Не отправлять/ }));
+    await waitFor(() => expect(getState().device.reportsOfferAfterCrash).toBe(false));
+    expect(screen.getByRole("radio", { name: /Не отправлять/ }).getAttribute("aria-checked")).toBe("true");
     click("Начать работу");
     await waitFor(() => expect(getState().phase).toBe("ready"));
     expect(getState().account?.welcomeDone).toBe(true);

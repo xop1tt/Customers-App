@@ -391,9 +391,9 @@ pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
     let home_dir = PathBuf::from(&home);
     let system = if cfg!(target_os = "macos") { reports::system_report_dirs(&home_dir) } else { vec![] };
     let allowed = reports::find(&system, Some(&core.env.paths.crashes()), None);
-    if let Some(p) = path.filter(|p| allowed.iter().any(|f| f.path == std::path::Path::new(p))) {
-        if let Ok(raw) = std::fs::read_to_string(&p) {
-            text.push('\n');
+    if let Some(file) = path.and_then(|p| allowed.into_iter().find(|f| f.path == std::path::Path::new(&p))) {
+        if let Ok(raw) = std::fs::read_to_string(&file.path) {
+            text.push_str(&format!("Отпечаток сбоя: {} ({})\n\n", reports::fingerprint(&file.kind, &raw), file.kind));
             text.push_str(&reports::summary(&raw, 25, 4000));
             text.push('\n');
         }
@@ -405,7 +405,7 @@ pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
             text.push_str(&log.join("\n"));
         }
     }
-    reports::redact(&text, &home, &user)
+    reports::redact_secrets(&reports::redact(&text, &home, &user))
 }
 
 #[tauri::command]

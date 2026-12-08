@@ -53,6 +53,8 @@ def test_elevated_permissions_only_in_expected_jobs():
     allowed = {"release.yml": {"publish"}, "dependabot-automerge.yml": {"automerge"}, "wiki.yml": {"publish"},
                # CodeQL загружает результаты во вкладку Security.
                "codeql.yml": {"analyze"},
+               # Робот сортировки отчётов о сбоях ставит ярлыки, комментирует и открывает задачи (ADR-105).
+               "crash-triage.yml": {"triage"},
                }
     for f in WF.glob("*.yml"):
         wf = yaml.safe_load(f.read_text(encoding="utf-8"))
@@ -499,3 +501,15 @@ def test_dependabot_waits_before_offering_fresh_releases():
             continue
         assert c["semver-patch-days"] >= 3 and c["semver-minor-days"] >= 7 and c["semver-major-days"] >= 14, u["package-ecosystem"]
         assert u["schedule"]["interval"] in {"weekly", "monthly"}
+
+
+def test_crash_triage_reads_untrusted_text_only_from_event_json():
+    wf = load("crash-triage.yml")
+    assert set(wf[True]) == {"issues"} and wf[True]["issues"]["types"] == ["opened", "reopened"]
+    job = wf["jobs"]["triage"]
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    assert wf["concurrency"]["cancel-in-progress"] is False
+    text = (WF / "crash-triage.yml").read_text(encoding="utf-8")
+    for run in (s.get("run", "") for s in job["steps"]):
+        assert "github.event" not in run, "текст обращения не подставляется в оболочку"
+    assert "secrets." not in text

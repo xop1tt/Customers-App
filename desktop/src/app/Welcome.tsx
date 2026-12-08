@@ -7,11 +7,12 @@ import { back, canGoBack, canSkip, finish, isLast, newFlow, next, position, prog
 import { PIPELINE_TEMPLATES, planStages, type TemplateId } from "../lib/onboarding";
 import { Button, Field, Group, ProgressBar, Segmented, Select, Tag, TextArea, TextInput } from "../ui/kit";
 import { Icon } from "../ui/icons";
-import { attempt, getState, openSettings, patchAccount, refreshWorkspace, setSection, setState, toast, useStore } from "../state/store";
+import { attempt, getState, openSettings, patchAccount, patchDevice, refreshWorkspace, setSection, setState, toast, useStore } from "../state/store";
 import { MailPanel } from "./panels/MailPanel";
 import { CallApps } from "./settings/OutreachSection";
 import { ImportDialog } from "./crm/ImportDialog";
 import { Brand } from "./Auth";
+import { SHARING_OPTIONS, SharingDetails } from "./settings/SystemSections";
 
 export const CURRENCIES = [
   { value: "RUB", label: "₽ Российский рубль" },
@@ -118,6 +119,7 @@ export function Welcome() {
           {step.id === "pipeline" && <PipelineStep value={setup.template} onChange={(template) => patch({ template })} />}
           {step.id === "clients" && <ClientsStep setup={setup} patch={patch} />}
           {step.id === "comms" && <CommsStep signature={setup.signature} onSignature={(signature) => patch({ signature })} />}
+          {step.id === "diagnostics" && <DiagnosticsStep />}
         </div>
         <footer className="welcome-foot">
           {canGoBack(flow) && <Button onClick={() => setFlow(back(flow))}>Назад</Button>}
@@ -238,6 +240,28 @@ function CommsStep({ signature, onSignature }: { signature: string; onSignature:
       <TextArea value={signature} onChange={onSignature} rows={3} placeholder={"Алексей Смирнова, Студия «Пиксель»\n+7 900 000-00-00"} aria-label="Подпись в письмах" />
       <h2 className="welcome-sub">Звонки</h2>
       <Group><CallApps /></Group>
+    </div>
+  );
+}
+
+/** Отправка отчётов о сбоях разработчику (ADR-105). Выбор сохраняется сразу и меняется в «Настройки → Диагностика». */
+function DiagnosticsStep() {
+  const ask = useStore((s) => s.device.reportsOfferAfterCrash);
+  const value = ask ? "ask" : "off";
+  return (
+    <div className="col" role="radiogroup" aria-label="Отправка отчётов о сбоях" style={{ gap: 10 }}>
+      <p className="muted" style={{ margin: 0 }}>Если приложение упадёт, отчёт поможет найти и исправить причину. Ничего не уходит без вашего согласия.</p>
+      {SHARING_OPTIONS.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} className={`tpl-option${value === o.value ? " on" : ""}`} onClick={() => void patchDevice({ reportsOfferAfterCrash: o.value === "ask" })}>
+          <span className="tpl-radio" aria-hidden="true" />
+          <span className="col grow" style={{ gap: 4, alignItems: "flex-start" }}>
+            <strong>{o.label}</strong>
+            <span className="muted">{o.value === "ask" ? "После сбоя покажем отчёт: вы прочитаете его и решите, отправлять ли." : "Отчёты останутся на этом компьютере, спрашивать не будем."}</span>
+          </span>
+        </button>
+      ))}
+      <SharingDetails />
+      <p className="faint" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>Изменить выбор можно в «Настройки → Диагностика».</p>
     </div>
   );
 }

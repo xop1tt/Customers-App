@@ -1,0 +1,35 @@
+name: Crash triage
+
+# Робот сортировки отчётов о сбоях (ADR-105): группирует обращения по отпечатку сбоя и при трёх разных
+# авторах открывает задачу `crash-tracking`. Скрипт берётся из main (событие issues всегда идёт с main),
+# текст обращений читается только из JSON события и в оболочку не подставляется.
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+# Одна очередь на весь репозиторий: два отчёта подряд не должны открыть две задачи.
+concurrency:
+  group: crash-triage
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: contains(github.event.issue.body, 'customers-crash:')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Сортировка
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CRASH_THRESHOLD: ${{ vars.CRASH_THRESHOLD }}
+        run: python3 .github/scripts/crash_triage.py
