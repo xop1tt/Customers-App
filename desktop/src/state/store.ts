@@ -163,8 +163,11 @@ export async function refreshOverview() {
 }
 
 async function loadSession(boot: BootInfo) {
+  // Поиск клиентов, синхронизация и обновления есть только в приложении: в веб-версии (ADR-109) их нет, и вход
+  // не должен из-за этого срываться. В приложении эти команды отвечают всегда.
+  const optional = <T,>(p: Promise<T>) => p.catch(() => null);
   const [snap, account, overview, search, sync, update] = await Promise.all([
-    api.snapshot(), api.accountPrefs(), api.searchOverview(), api.searchStatus(), api.syncStatus(), api.updateInfo(),
+    api.snapshot(), api.accountPrefs(), optional(api.searchOverview()), api.searchStatus(), optional(api.syncStatus()), optional(api.updateInfo()),
   ]);
   const last = boot.device.lastSection as SectionId;
   const section: SectionId = RESTORABLE.includes(last) ? last : "home";

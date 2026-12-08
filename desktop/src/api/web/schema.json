@@ -1,0 +1,898 @@
+{
+  "entities": [
+    {
+      "table": "pipelines",
+      "entityType": null,
+      "title": "name",
+      "required": [
+        "name"
+      ],
+      "search": [
+        "name"
+      ],
+      "fields": {
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "name": {
+          "kind": "text",
+          "writable": true,
+          "max": 120
+        },
+        "position": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        },
+        "is_default": {
+          "kind": "bool",
+          "writable": true,
+          "max": 0
+        }
+      }
+    },
+    {
+      "table": "pipeline_stages",
+      "entityType": null,
+      "title": "name",
+      "required": [
+        "pipeline_id",
+        "name"
+      ],
+      "search": [
+        "name"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "pipeline_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "name": {
+          "kind": "text",
+          "writable": true,
+          "max": 120
+        },
+        "position": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        },
+        "color": {
+          "kind": "text",
+          "writable": true,
+          "max": 7
+        },
+        "probability": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        },
+        "kind": {
+          "kind": "text",
+          "writable": true,
+          "max": 10
+        }
+      }
+    },
+    {
+      "table": "companies",
+      "entityType": "company",
+      "title": "name",
+      "required": [
+        "name"
+      ],
+      "search": [
+        "name",
+        "legal_name",
+        "inn",
+        "domain",
+        "website",
+        "phones",
+        "emails",
+        "address",
+        "industry"
+      ],
+      "fields": {
+        "owner_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "department_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "name": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "legal_name": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "inn": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "domain": {
+          "kind": "text",
+          "writable": true,
+          "max": 253
+        },
+        "website": {
+          "kind": "text",
+          "writable": true,
+          "max": 500
+        },
+        "phones": {
+          "kind": "json",
+          "writable": true,
+          "max": 20
+        },
+        "emails": {
+          "kind": "json",
+          "writable": true,
+          "max": 20
+        },
+        "address": {
+          "kind": "text",
+          "writable": true,
+          "max": 500
+        },
+        "industry": {
+          "kind": "text",
+          "writable": true,
+          "max": 200
+        },
+        "size_range": {
+          "kind": "text",
+          "writable": true,
+          "max": 40
+        },
+        "source": {
+          "kind": "text",
+          "writable": true,
+          "max": 100
+        },
+        "source_lead_id": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "source_payload": {
+          "kind": "json",
+          "writable": true,
+          "max": 65536
+        },
+        "dedupe_keys": {
+          "kind": "json",
+          "writable": true,
+          "max": 50
+        }
+      }
+    },
+    {
+      "table": "contacts",
+      "entityType": "contact",
+      "title": "full_name",
+      "required": [],
+      "search": [
+        "full_name",
+        "position",
+        "phones",
+        "emails"
+      ],
+      "fields": {
+        "owner_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "department_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "company_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "first_name": {
+          "kind": "text",
+          "writable": true,
+          "max": 120
+        },
+        "last_name": {
+          "kind": "text",
+          "writable": true,
+          "max": 120
+        },
+        "full_name": {
+          "kind": "text",
+          "writable": false,
+          "max": 0
+        },
+        "position": {
+          "kind": "text",
+          "writable": true,
+          "max": 200
+        },
+        "phones": {
+          "kind": "json",
+          "writable": true,
+          "max": 20
+        },
+        "emails": {
+          "kind": "json",
+          "writable": true,
+          "max": 20
+        },
+        "messengers": {
+          "kind": "json",
+          "writable": true,
+          "max": 4096
+        },
+        "source": {
+          "kind": "text",
+          "writable": true,
+          "max": 100
+        },
+        "source_lead_id": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "source_payload": {
+          "kind": "json",
+          "writable": true,
+          "max": 65536
+        },
+        "dedupe_keys": {
+          "kind": "json",
+          "writable": true,
+          "max": 50
+        }
+      }
+    },
+    {
+      "table": "crm_leads",
+      "entityType": "crm_lead",
+      "title": "title",
+      "required": [
+        "title"
+      ],
+      "search": [
+        "title",
+        "person_name",
+        "company_name",
+        "phones",
+        "emails"
+      ],
+      "fields": {
+        "owner_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "department_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "title": {
+          "kind": "text",
+          "writable": true,
+          "max": 500
+        },
+        "person_name": {
+          "kind": "text",
+          "writable": true,
+          "max": 240
+        },
+        "company_name": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "phones": {
+          "kind": "json",
+          "writable": true,
+          "max": 20
+        },
+        "emails": {
+          "kind": "json",
+          "writable": true,
+          "max": 20
+        },
+        "status": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "source": {
+          "kind": "text",
+          "writable": true,
+          "max": 100
+        },
+        "source_lead_id": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "converted_company_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "converted_contact_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        }
+      }
+    },
+    {
+      "table": "deals",
+      "entityType": "deal",
+      "title": "title",
+      "required": [
+        "pipeline_id",
+        "stage_id",
+        "title"
+      ],
+      "search": [
+        "title",
+        "lost_reason"
+      ],
+      "fields": {
+        "owner_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "department_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "pipeline_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "stage_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "title": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "amount": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        },
+        "currency": {
+          "kind": "text",
+          "writable": true,
+          "max": 3
+        },
+        "expected_close_date": {
+          "kind": "date",
+          "writable": true,
+          "max": 10
+        },
+        "company_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "status": {
+          "kind": "text",
+          "writable": false,
+          "max": 0
+        },
+        "lost_reason": {
+          "kind": "text",
+          "writable": true,
+          "max": 500
+        },
+        "closed_at": {
+          "kind": "ts",
+          "writable": false,
+          "max": 0
+        }
+      }
+    },
+    {
+      "table": "deal_contacts",
+      "entityType": null,
+      "title": "role",
+      "required": [
+        "deal_id",
+        "contact_id"
+      ],
+      "search": [
+        "role"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deal_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "contact_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "role": {
+          "kind": "text",
+          "writable": true,
+          "max": 120
+        }
+      }
+    },
+    {
+      "table": "tasks",
+      "entityType": "task",
+      "title": "title",
+      "required": [
+        "title"
+      ],
+      "search": [
+        "title",
+        "description"
+      ],
+      "fields": {
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "title": {
+          "kind": "text",
+          "writable": true,
+          "max": 300
+        },
+        "description": {
+          "kind": "text",
+          "writable": true,
+          "max": 20000
+        },
+        "assignee_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "department_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "due_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "remind_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "priority": {
+          "kind": "text",
+          "writable": true,
+          "max": 10
+        },
+        "status": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "completed_at": {
+          "kind": "ts",
+          "writable": false,
+          "max": 0
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "entity_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        }
+      }
+    },
+    {
+      "table": "activities",
+      "entityType": null,
+      "title": "summary",
+      "required": [
+        "type",
+        "entity_type",
+        "entity_id"
+      ],
+      "search": [
+        "summary"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "occurred_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "summary": {
+          "kind": "text",
+          "writable": true,
+          "max": 2000
+        },
+        "payload": {
+          "kind": "json",
+          "writable": true,
+          "max": 16384
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "entity_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        }
+      }
+    },
+    {
+      "table": "notes",
+      "entityType": null,
+      "title": "body",
+      "required": [
+        "body",
+        "entity_type",
+        "entity_id"
+      ],
+      "search": [
+        "body"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "body": {
+          "kind": "text",
+          "writable": true,
+          "max": 20000
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "entity_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        }
+      }
+    },
+    {
+      "table": "comments",
+      "entityType": null,
+      "title": "body",
+      "required": [
+        "body",
+        "entity_type",
+        "entity_id"
+      ],
+      "search": [
+        "body"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "body": {
+          "kind": "text",
+          "writable": true,
+          "max": 20000
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "entity_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "parent_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        }
+      }
+    },
+    {
+      "table": "custom_fields",
+      "entityType": null,
+      "title": "label",
+      "required": [
+        "entity_type",
+        "label"
+      ],
+      "search": [
+        "label"
+      ],
+      "fields": {
+        "archived_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "label": {
+          "kind": "text",
+          "writable": true,
+          "max": 80
+        },
+        "kind": {
+          "kind": "text",
+          "writable": true,
+          "max": 10
+        },
+        "options": {
+          "kind": "json",
+          "writable": true,
+          "max": 8192
+        },
+        "position": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        }
+      }
+    },
+    {
+      "table": "custom_field_values",
+      "entityType": null,
+      "title": "entity_id",
+      "required": [
+        "field_id",
+        "entity_type",
+        "entity_id"
+      ],
+      "search": [],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "field_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "entity_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "value": {
+          "kind": "json",
+          "writable": true,
+          "max": 8192
+        }
+      }
+    },
+    {
+      "table": "attachments",
+      "entityType": null,
+      "title": "name",
+      "required": [
+        "entity_type",
+        "entity_id",
+        "name"
+      ],
+      "search": [
+        "name"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "entity_id": {
+          "kind": "uuid",
+          "writable": true,
+          "max": 36
+        },
+        "name": {
+          "kind": "text",
+          "writable": true,
+          "max": 255
+        },
+        "mime": {
+          "kind": "text",
+          "writable": true,
+          "max": 100
+        },
+        "size": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        }
+      }
+    },
+    {
+      "table": "collections",
+      "entityType": null,
+      "title": "name",
+      "required": [
+        "entity_type",
+        "name"
+      ],
+      "search": [
+        "name"
+      ],
+      "fields": {
+        "deleted_at": {
+          "kind": "ts",
+          "writable": true,
+          "max": 40
+        },
+        "visibility": {
+          "kind": "text",
+          "writable": true,
+          "max": 10
+        },
+        "entity_type": {
+          "kind": "text",
+          "writable": true,
+          "max": 20
+        },
+        "name": {
+          "kind": "text",
+          "writable": true,
+          "max": 80
+        },
+        "icon": {
+          "kind": "text",
+          "writable": true,
+          "max": 41
+        },
+        "emoji": {
+          "kind": "text",
+          "writable": true,
+          "max": 16
+        },
+        "config": {
+          "kind": "json",
+          "writable": true,
+          "max": 16384
+        },
+        "position": {
+          "kind": "num",
+          "writable": true,
+          "max": 0
+        },
+        "builtin": {
+          "kind": "text",
+          "writable": false,
+          "max": 0
+        }
+      }
+    }
+  ]
+}

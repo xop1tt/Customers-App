@@ -83,6 +83,8 @@ jobs:
         run: npm run release:check
       - name: Production build
         run: npm run build
+      - name: Web build (ADR-109)
+        run: npm run build:web
 
   rust:
     name: Core and app layer tests (${{ matrix.os }})

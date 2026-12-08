@@ -443,6 +443,42 @@ mod tests {
         }
     }
 
+    /// Описание сущностей для веб-клиента (ADR-109): `desktop/src/api/web/schema.json` строится из этого же списка,
+    /// чтобы веб и ядро фильтровали, искали и записывали одни и те же поля. Обновить файл:
+    /// `UPDATE_WEB_SCHEMA=1 cargo test --lib web_schema`.
+    #[test]
+    fn web_schema_matches_the_core() {
+        let kind = |k: Kind| match k {
+            Text => "text",
+            Num => "num",
+            Bool => "bool",
+            Ts => "ts",
+            Date => "date",
+            Json => "json",
+            Uuid => "uuid",
+        };
+        let entities: Vec<serde_json::Value> = ENTITIES
+            .iter()
+            .map(|e| {
+                let fields: serde_json::Map<String, serde_json::Value> = e
+                    .fields
+                    .iter()
+                    .map(|f| (f.name.to_string(), serde_json::json!({"kind": kind(f.kind), "writable": f.writable, "max": f.max_len})))
+                    .collect();
+                serde_json::json!({"table": e.table, "entityType": e.entity_type, "title": e.title, "required": e.required,
+                                   "search": e.search, "fields": fields})
+            })
+            .collect();
+        let text = serde_json::to_string_pretty(&serde_json::json!({"entities": entities})).unwrap() + "\n";
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/api/web/schema.json");
+        if std::env::var_os("UPDATE_WEB_SCHEMA").is_some() {
+            std::fs::write(path, &text).unwrap();
+        }
+        // На Windows git может отдать файл с CRLF: сравниваем содержимое, а не концы строк.
+        let saved = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+        assert_eq!(saved, text, "desktop/src/api/web/schema.json устарел: UPDATE_WEB_SCHEMA=1 cargo test --lib web_schema");
+    }
+
     #[test]
     fn writable_fields_match_the_server_registry() {
         // Те же списки, что `private.crm_attach(...)` в миграциях (порядок не важен).

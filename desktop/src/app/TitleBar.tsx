@@ -3,7 +3,7 @@
 // показывают и скрывают левую (разделы) и правую (карточка) панели. Пустое место перетаскивает окно.
 
 import { useEffect, useState } from "react";
-import { isTauri } from "../api/backend";
+import { isTauri, isWeb } from "../api/backend";
 import { isMac } from "../lib/platform";
 import { isLeadList } from "../lib/leads";
 import { getState, patchDevice, setState, useStore } from "../state/store";
@@ -26,9 +26,9 @@ export function TitleBar() {
   const mac = platform ? platform === "macos" : isMac();
   return (
     <div className={`titlebar ${mac ? "mac" : "win"}`} data-tauri-drag-region role="banner">
-      <div className="titlebar-side" data-tauri-drag-region>{mac && <Dots />}{ready && <LeftToggle />}</div>
+      <div className="titlebar-side" data-tauri-drag-region>{mac && !isWeb && <Dots />}{ready && <LeftToggle />}</div>
       <div className="titlebar-center">{ready && <GlobalSearch />}</div>
-      <div className="titlebar-side end" data-tauri-drag-region>{ready && <RightToggle />}{!mac && <WinControls />}</div>
+      <div className="titlebar-side end" data-tauri-drag-region>{ready && <RightToggle />}{!mac && !isWeb && <WinControls />}</div>
     </div>
   );
 }
