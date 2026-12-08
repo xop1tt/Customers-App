@@ -456,7 +456,7 @@ impl WorkspaceStore {
                     params![new_id(), id, current.as_ref().and_then(|r| r["stage_id"].as_str()), clean["stage_id"].as_str(), self.user_id, now_s],
                 )?;
             }
-            // История задачи (ADR-105): смена статуса — системное событие в ленте связанной записи с `payload.task_id`.
+            // История задачи (ADR-106): смена статуса — системное событие в ленте связанной записи с `payload.task_id`.
             // Отдельной таблицы нет: этап 3 не меняет схему базы, а события уже синхронизируются.
             if let (true, Some(cur), Some(to)) = (e.table == "tasks", current.as_ref(), clean.get("status").and_then(Value::as_str)) {
                 if let (Some(et), Some(eid)) = (merged.get("entity_type").and_then(Value::as_str), merged.get("entity_id").and_then(Value::as_str)) {

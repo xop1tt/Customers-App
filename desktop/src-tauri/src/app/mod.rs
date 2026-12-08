@@ -129,6 +129,9 @@ pub struct Env {
     pub can_update: bool,
     /// Ограничения для тестов: ускоренные паузы.
     pub sleeper: crate::search::http::Sleeper,
+    /// Через сколько после открытия записи запустить автопоиск (если он включён). `None` — не запускать при открытии
+    /// (тесты: иначе фоновый поиск забирал бы заготовленные ответы транспорта).
+    pub startup_search: Option<std::time::Duration>,
 }
 
 impl Env {
@@ -239,6 +242,7 @@ pub mod testing {
             app_bundle: None,
             can_update: false,
             sleeper: crate::search::http::no_sleep(),
+            startup_search: None,
         });
         Fixture { dir, env, events, opener, transport }
     }

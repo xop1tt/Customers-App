@@ -47,6 +47,9 @@ describe("экран «Сегодня»", () => {
     expect(g.today.map((t) => t.title)).toEqual(["вечером"]);
     expect(todayGroups(tasks, [], now).today.map((t) => t.title)).toEqual(["вечером"]);
     expect(todayGroups(tasks, [], now).overdue.map((t) => t.title)).toEqual(["вчера", "утром", "чужая"]);
+    // День выбранного сотрудника: только его задачи, неназначенные не подмешиваются.
+    expect(todayGroups(tasks, [], now, "other", true).overdue.map((t) => t.title)).toEqual(["чужая"]);
+    expect(todayGroups(tasks, [], now, "other", true).today).toEqual([]);
   });
   it("находит открытые сделки без движения 7 дней и дольше", () => {
     const deals = [

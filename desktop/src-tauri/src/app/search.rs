@@ -233,9 +233,17 @@ impl Core {
     /// Фоновые задачи открытой записи: автопоиск, суточная копия, синхронизация.
     pub(crate) fn start_background(self: &Arc<Self>, s: &Arc<Session>) {
         let mut tasks = s.tasks.lock().unwrap();
-        // Автопоиск, пока приложение открыто: только источники, у которых подошёл интервал.
+        // Автопоиск: сразу после открытия программы и дальше, пока она открыта. Опрашиваются только источники,
+        // у которых подошёл свой интервал (защита от блокировок площадок), поэтому частые перезапуски безопасны.
         let (core, session) = (self.clone(), s.clone());
+        let startup = self.env.startup_search;
         tasks.push(tokio::spawn(async move {
+            if let Some(delay) = startup {
+                tokio::time::sleep(delay).await;
+                if session.account_prefs().auto_search_minutes > 0 {
+                    core.run_search_for(&session, false, None, true);
+                }
+            }
             loop {
                 let minutes = session.account_prefs().auto_search_minutes;
                 let wake = session.search.lock().unwrap().reschedule.clone();
@@ -293,6 +301,35 @@ mod tests {
         s.rss.feeds = vec!["https://fl.ru/rss".into()];
         s.rss.keywords = vec!["сайт".into()];
         serde_json::from_str(&s.encoded()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn search_runs_by_itself_when_the_app_opens() {
+        let mut f = fixture(false, vec![Ok(HttpResponse::new(200, RSS_XML))]);
+        Arc::get_mut(&mut f.env).expect("env ещё не раздан").startup_search = Some(Duration::from_millis(300));
+        let core = Core::new(f.env.clone());
+        core.sign_in_test_user("anna");
+        core.set_search_settings(&rss_settings()).unwrap();
+        for _ in 0..200 {
+            if f.events.count("search-finished") > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(f.events.count("search-finished"), 1, "поиск при открытии программы не запустился");
+        assert_eq!(core.session().unwrap().with_store(|st| st.lead_count()), 1);
+    }
+
+    #[tokio::test]
+    async fn no_search_on_open_when_auto_search_is_off() {
+        let mut f = fixture(false, vec![Ok(HttpResponse::new(200, RSS_XML))]);
+        Arc::get_mut(&mut f.env).expect("env ещё не раздан").startup_search = Some(Duration::from_millis(300));
+        let core = Core::new(f.env.clone());
+        core.sign_in_test_user("anna");
+        core.set_search_settings(&rss_settings()).unwrap();
+        core.patch_account_prefs(&json!({"autoSearchMinutes": 0})).unwrap();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(f.events.count("search-finished"), 0, "автопоиск выключен — при открытии не ищем");
     }
 
     #[tokio::test]

@@ -36,6 +36,9 @@ interface CustomRole { key: string; name: string; rank: number; permissions: str
 const customRoles = new Map<string, CustomRole[]>();
 /** Видимость записей роли в Workspace (ADR-096): «ws:key» → scope. */
 const roleScopes = new Map<string, "all" | "department" | "own">();
+/** Демо: имитировать сбой чтения видимости ролей (тесты). */
+let failScopeRead = false;
+export const setWsMockScopeReadFails = (on: boolean) => { failScopeRead = on; };
 
 interface Ws { info: WorkspaceInfo; members: WsMember[]; tables: Map<string, Row[]>; prefs: Map<string, { position: number; hidden: boolean }>; conflicts: WsConflict[] }
 
@@ -136,6 +139,8 @@ export function resetWsMock() {
   invitations.clear();
   incoming.length = 0;
   auditLog.clear();
+  roleScopes.clear();
+  failScopeRead = false;
   lastMerge = null;
   active = null;
   imports.length = 0;
@@ -253,7 +258,7 @@ function save(ws: Ws, name: string, id: string | null, fields: Record<string, un
     if (current && current.stage_id !== merged.stage_id) addHistory(ws, current.id, current.stage_id as string, merged.stage_id as string);
   }
   if (name === "tasks" && "status" in fields) merged.completed_at = merged.status === "done" ? (current?.completed_at ?? now()) : null;
-  // История задачи, как в ядре (ADR-105): смена статуса — системное событие связанной записи с payload.task_id.
+  // История задачи, как в ядре (ADR-106): смена статуса — системное событие связанной записи с payload.task_id.
   if (name === "tasks" && current && "status" in fields && current.status !== merged.status && merged.entity_type && merged.entity_id) {
     const ru = (x: unknown) => TASK_STATUS_RU[String(x)] ?? String(x);
     table(ws, "activities").push(row(ws.info.id, {
@@ -575,8 +580,8 @@ export async function wsCall(cmd: string, args: Record<string, unknown>, leads: 
       if (!TEAM) return { roles: [], catalog: [] };
       const sys = Object.keys(ROLE_PERMS).map((key) => ({ key, name: ROLE_NAME[key], rank: RANK[key], system: true, permissions: ROLE_PERMS[key] }));
       const own = (customRoles.get(ws.info.id) ?? []).map((r) => ({ ...r, system: false }));
-      const withScope = [...sys, ...own].map((r) => ({ ...r, scope: roleScopes.get(`${ws.info.id}:${r.key}`) ?? "all" }));
-      return { roles: withScope.sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)), catalog: ALL_PERMS.map((key) => ({ key, description: PERM_TEXT[key] })) };
+      const withScope = [...sys, ...own].map((r) => ({ ...r, scope: failScopeRead ? null : roleScopes.get(`${ws.info.id}:${r.key}`) ?? null }));
+      return { roles: withScope.sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)), catalog: ALL_PERMS.map((key) => ({ key, description: PERM_TEXT[key] })), scopesLoaded: !failScopeRead };
     }
     case "ws_save_role": {
       if (!TEAM) return remoteOnly();
@@ -597,6 +602,7 @@ export async function wsCall(cmd: string, args: Record<string, unknown>, leads: 
     case "ws_set_role_scope": {
       if (!TEAM) return remoteOnly();
       if (!has(ws, "roles.manage")) fail("Нет прав на роли.");
+      if (ws.info.role !== "owner" && ws.info.role !== "admin") fail("Видимость записей ролей меняют только владелец и администратор.");
       const rank = RANK[s("key")] ?? roleOf(ws.info.id, s("key"))?.rank ?? 100;
       if (rank >= ws.info.rank) fail("Роль должна быть ниже вашей.");
       if (ws.info.rank < 100 && ws.info.role === s("key")) fail("Свою роль менять нельзя.");

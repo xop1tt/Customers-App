@@ -1706,6 +1706,18 @@ export const EN: Record<string, string> = {
   "Окно плагина": "Plugin window",
   "Вернуть «${v}» в каталог?": "Return “$1” to the catalog?",
   "Убрать модератора ${v}?": "Remove moderator $1?",
+  // Отчёты (интервал), «Сегодня» (сотрудник), видимость ролей, синхронизация в шапке пространства.
+  "Интервал отчёта": "Report range",
+  "Начало интервала": "Range start",
+  "Конец интервала": "Range end",
+  "с ${v} по ${v}": "from $1 to $2",
+  "по ${v}": "until $1",
+  "Сотрудник…": "Team member…",
+  "по умолчанию": "default",
+  "Какие записи видит роль, выбирают владелец и администратор.": "Only the owner and administrators choose which records a role can see.",
+  "Видимость записей ролей меняют только владелец и администратор.": "Only the owner and administrators can change role record visibility.",
+  "Синхронизация: ждут отправки ${v}": "Sync: $1 waiting to upload",
+  "Синхронизация · ждут отправки: ${v}": "Sync · waiting to upload: $1",
 };
 
 /** Дополнительные шаблоны на регулярных выражениях (числа, склонения). */

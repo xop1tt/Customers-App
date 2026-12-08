@@ -36,6 +36,15 @@ describe("массовые действия в таблице CRM", () => {
     await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
   });
 
+  it("подписи флажков в таблице только для экранного диктора и не раздвигают строку", async () => {
+    await openAll();
+    for (const box of [screen.getByLabelText("Выбрать все"), screen.getByLabelText("Выбрать: Альфа")]) {
+      const label = box.closest("label")!.querySelector(".check-label")!;
+      expect(label.firstElementChild?.classList.contains("sr-only")).toBe(true);
+      expect(label.querySelector(":scope > :not(.sr-only)")).toBeNull();
+    }
+  });
+
   it("отмеченные записи уходят в корзину после подтверждения и восстанавливаются", async () => {
     await openAll();
     fireEvent.click(screen.getByLabelText("Выбрать: Альфа"));
