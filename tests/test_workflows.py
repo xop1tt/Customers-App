@@ -451,16 +451,13 @@ def test_e2e_live_run_is_weekly():
     assert cron.split()[4] != "*", "проверки с настоящей сетью раз в неделю, а не каждую ночь"
 
 
-def test_codeql_skips_unchanged_languages_but_always_reports():
+def test_codeql_analyzes_every_language_on_every_pr():
+    # Правило «Code scanning» в ruleset main ждёт результатов CodeQL для коммита: пропуск языка блокирует слияние.
     wf = load("codeql.yml")
     assert "paths" not in (wf[True]["pull_request"] or {}) and "paths-ignore" not in (wf[True]["pull_request"] or {})
-    steps = wf["jobs"]["analyze"]["steps"]
-    changes = next(s for s in steps if s.get("id") == "changes")
-    for lang in ("actions", "python", "javascript-typescript", "rust"):
-        assert f"{lang})" in changes["run"], lang
-    for s in steps:
+    for s in wf["jobs"]["analyze"]["steps"]:
         if "codeql-action" in s.get("uses", ""):
-            assert s["if"] == "steps.changes.outputs.relevant == 'true'"
+            assert "if" not in s, "анализ не пропускается"
 
 
 def test_secret_scan_covers_pr_commits_and_full_history():
