@@ -20,8 +20,10 @@ pub const ACCOUNT_FIELDS: [&str; 9] =
     ["notifyNewLeads", "notifyErrors", "notifySync", "confirmCalls", "callApp", "autoBackup", "backupHours", "keepBackups", "welcomeDone"];
 
 /// Поля `DevicePrefs`, которые синхронизируются: оформление и боковая панель.
-pub const INTERFACE_FIELDS: [&str; 14] = [
+pub const INTERFACE_FIELDS: [&str; 16] = [
     "accent",
+    "accentParts",
+    "fontScale",
     "theme",
     "language",
     "compactRows",

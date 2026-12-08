@@ -129,7 +129,12 @@ export interface CallAppInfo {
 }
 
 export interface DevicePrefs {
+  /** Цвет иконок (#RRGGBB) или null — стандартный. */
   accent: string | null;
+  /** Свои цвета элементов: buttons, controls, selection, links (ADR-104). */
+  accentParts: Record<string, string>;
+  /** Размер шрифтов: 0.9–1.3, стандарт 1. */
+  fontScale: number;
   theme: "system" | "dark" | "light";
   language: "system" | "ru" | "en";
   uiScale: number;
@@ -138,6 +143,7 @@ export interface DevicePrefs {
   navHidden: boolean;
   inspectorWidth: number;
   inspectorShown: boolean;
+  /** Устарело: настройка убрана из интерфейса, строки всегда обычной высоты. */
   compactRows: boolean;
   animations: boolean;
   sidebarHidden: string[];

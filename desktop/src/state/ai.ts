@@ -134,7 +134,7 @@ async function runTool(tool: AiTool, a: Record<string, unknown>): Promise<string
     }
     case "get_settings": {
       const d = st.device;
-      return JSON.stringify({ theme: d.theme, uiScale: d.uiScale, compactRows: d.compactRows, animations: d.animations, language: d.language, sidebarCounts: d.sidebarCounts });
+      return JSON.stringify({ theme: d.theme, uiScale: d.uiScale, fontScale: d.fontScale, animations: d.animations, language: d.language, sidebarCounts: d.sidebarCounts });
     }
     case "open_section": setSection(String(a.section) as SectionId); return `Открыт раздел «${String(a.section)}».`;
     case "open_settings": if (a.section === "ai") openSettings("ai" as SettingsSection); else openSettings(String(a.section) as SettingsSection); return `Открыты настройки «${String(a.section)}».`;
