@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SeeAlso } from "./SeeAlso";
-import { ACCENTS, DEFAULT_ACCENT, isHex } from "../../lib/theme";
+import { ACCENTS, ACCENT_PARTS, DEFAULT_ACCENT, FONT_SCALES, isHex, partColor, type AccentPart } from "../../lib/theme";
 import { clampThreshold, explanation } from "../../lib/powerPolicy";
 import { Button, Group, Notice, NumberInput, Select, SettingRow, Switch, TextInput } from "../../ui/kit";
 import { getState, patchDevice, setState, useStore } from "../../state/store";
@@ -8,6 +8,9 @@ import { moduleOf } from "../../lib/modules";
 import { GLOBAL_SEARCH_LIMITS, saveGlobalSearch, useGlobalSearchPrefs } from "../../lib/globalSearch";
 
 const SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => ({ value: v, label: `${Math.round(v * 100)}%` }));
+
+const FONT_LABELS: Record<number, string> = { 0.9: "Мелкий", 1: "Стандартный", 1.1: "Крупнее", 1.2: "Крупный", 1.3: "Очень крупный" };
+const FONTS = FONT_SCALES.map((v) => ({ value: v, label: `${FONT_LABELS[v] ?? ""} (${Math.round(v * 100)}%)` }));
 
 const THEMES: Array<{ value: "system" | "dark" | "light"; label: string }> = [
   { value: "system", label: "Как в системе" },
@@ -23,8 +26,7 @@ const LANGUAGES: Array<{ value: "system" | "ru" | "en"; label: string }> = [
 
 export function Appearance() {
   const d = useStore((s) => s.device);
-  const [hex, setHex] = useState(d.accent ?? "");
-  const current = d.accent ?? DEFAULT_ACCENT;
+  const custom = ACCENT_PARTS.some((p) => partColor(p.key, d.accent, d.accentParts));
   return (
     <>
       <Group title="Оформление" sub="look">
@@ -34,19 +36,17 @@ export function Appearance() {
         <SettingRow title="Язык интерфейса" hint="Для «Как в системе» берётся язык системы: русский или английский.">
           <Select width={170} value={d.language} options={LANGUAGES} onChange={(v) => void patchDevice({ language: v })} label="Язык интерфейса" />
         </SettingRow>
-        <SettingRow title="Акцентный цвет" hint="Используется для кнопок, выделения и переключателей.">
-          <div className="swatches" role="radiogroup" aria-label="Акцентный цвет">
-            {ACCENTS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={current.toLowerCase() === c} className={`swatch${current.toLowerCase() === c ? " on" : ""}`} style={{ background: c }} aria-label={c} onClick={() => { setHex(c === DEFAULT_ACCENT ? "" : c); void patchDevice({ accent: c === DEFAULT_ACCENT ? null : c }); }} />
-            ))}
-          </div>
-          <TextInput value={hex} onChange={(v) => { setHex(v); if (isHex(v)) void patchDevice({ accent: v }); }} placeholder="#4c8dff" invalid={hex !== "" && !isHex(hex)} wrapClass="hex-input" aria-label="Свой цвет" />
-        </SettingRow>
         <SettingRow title="Масштаб интерфейса" hint="Также меняется сочетаниями Ctrl/⌘ + и Ctrl/⌘ −, сброс: Ctrl/⌘ 0.">
           <Select width={110} value={SCALES.find((s) => Math.abs(s.value - d.uiScale) < 0.01)?.value ?? 1} options={SCALES} onChange={(v) => void patchDevice({ uiScale: v })} label="Масштаб" />
         </SettingRow>
-        <SettingRow title="Компактные строки" hint="Больше лидов на экране: строки списка ниже, без второй строки."><Switch checked={d.compactRows} onChange={(v) => void patchDevice({ compactRows: v })} /></SettingRow>
+        <SettingRow title="Размер шрифтов" hint="Только текст: значки, отступы и панели остаются прежними.">
+          <Select width={200} value={FONTS.find((f) => Math.abs(f.value - (d.fontScale ?? 1)) < 0.01)?.value ?? 1} options={FONTS} onChange={(v) => void patchDevice({ fontScale: v })} label="Размер шрифтов" />
+        </SettingRow>
         <SettingRow title="Анимации" hint="Плавные переходы и появление окон."><Switch checked={d.animations} onChange={(v) => void patchDevice({ animations: v })} /></SettingRow>
+        <SettingRow title="Акцентный цвет" hint="Задаётся каждому элементу ниже отдельно. Графики в «Отчётах» сохраняют свои цвета.">
+          <Button disabled={!custom} onClick={() => void patchDevice({ accent: null, accentParts: {} })}>Стандартные цвета</Button>
+        </SettingRow>
+        {ACCENT_PARTS.map((p) => <AccentRow key={p.key} part={p.key} title={p.title} hint={p.hint} />)}
       <SeeAlso items={[{ section: "system", sub: "power", label: "Система — экономия энергии (анимации)" }]} />
       </Group>
 
@@ -58,6 +58,30 @@ export function Appearance() {
       </Group>
 
     </>
+  );
+}
+
+/** Строка выбора цвета одного элемента: готовые цвета и поле для своего (#RRGGBB). */
+function AccentRow({ part, title, hint }: { part: AccentPart; title: string; hint: string }) {
+  const d = useStore((s) => s.device);
+  const own = partColor(part, d.accent, d.accentParts);
+  const [hex, setHex] = useState(own ?? "");
+  const current = (own ?? DEFAULT_ACCENT).toLowerCase();
+  const save = (c: string | null) => {
+    if (part === "icons") { void patchDevice({ accent: c }); return; }
+    const next = { ...getState().device.accentParts };
+    if (c) next[part] = c; else delete next[part];
+    void patchDevice({ accentParts: next });
+  };
+  return (
+    <SettingRow title={title} hint={hint}>
+      <div className="swatches" role="radiogroup" aria-label={`Цвет: ${title}`}>
+        {ACCENTS.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={current === c} className={`swatch${current === c ? " on" : ""}`} style={{ background: c }} aria-label={c === DEFAULT_ACCENT ? `${c} (стандартный)` : c} onClick={() => { const v = c === DEFAULT_ACCENT ? null : c; setHex(v ?? ""); save(v); }} />
+        ))}
+      </div>
+      <TextInput value={hex} onChange={(v) => { setHex(v); if (isHex(v)) save(v); else if (v === "") save(null); }} placeholder={DEFAULT_ACCENT} invalid={hex !== "" && !isHex(hex)} wrapClass="hex-input" aria-label={`Свой цвет: ${title}`} />
+    </SettingRow>
   );
 }
 

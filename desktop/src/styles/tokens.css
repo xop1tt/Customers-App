@@ -1,32 +1,40 @@
-/* Flat Dark: непрозрачные плоские поверхности, строгие уровни серого, один акцентный цвет. */
+/* Flat Dark: непрозрачные плоские поверхности, нейтральные (без синевы) уровни серого, акцентные цвета по элементам. */
 :root {
   color-scheme: dark;
 
-  --bg: #1b1c20;
-  --bg-side: #15161a;
-  --bg-rail: #111215;
-  --bg-raised: #212227;
-  --bg-input: #17181c;
-  --bg-hover: #25262c;
-  --bg-active: #2c2e35;
+  --bg: #1c1c1d;
+  --bg-side: #171718;
+  --bg-rail: #131314;
+  --bg-raised: #232324;
+  --bg-input: #19191a;
+  --bg-hover: #282829;
+  --bg-active: #323233;
   --bg-select: #232c3f;
-  --bg-overlay: #202126;
-  --scrim: rgba(8, 8, 10, 0.62);
+  --bg-overlay: #222223;
+  --scrim: rgba(8, 8, 8, 0.62);
 
-  --line: #2b2c33;
-  --line-strong: #3a3c45;
+  --line: #2e2e30;
+  --line-strong: #3d3d3f;
   /* Граница элементов управления (поле, список, флажок): не менее 3 : 1 к фону, WCAG 1.4.11. */
-  --line-control: #70727d;
-  --line-control-hover: #8a8c97;
+  --line-control: #737376;
+  --line-control-hover: #8d8d91;
 
-  --text: #ececef;
-  --text-2: #a3a4ad;
-  --text-3: #94959f;
+  --text: #ededed;
+  --text-2: #a7a7aa;
+  --text-3: #98989b;
   --text-on-accent: #ffffff;
 
   --accent: #4c8dff;
   --accent-hover: #6aa0ff;
   --accent-soft: #1f2d49;
+  /* Цвета элементов (ADR-104): задаются из настроек «Внешний вид», здесь — значения до запуска. */
+  --accent-icon: var(--accent); --accent-icon-hover: var(--accent-hover); --accent-icon-soft: var(--accent-soft); --on-accent-icon: var(--text-on-accent);
+  --accent-btn: var(--accent); --accent-btn-hover: var(--accent-hover); --accent-btn-soft: var(--accent-soft); --on-accent-btn: var(--text-on-accent);
+  --accent-ctl: var(--accent); --accent-ctl-hover: var(--accent-hover); --accent-ctl-soft: var(--accent-soft); --on-accent-ctl: var(--text-on-accent);
+  --accent-sel: var(--accent); --accent-sel-hover: var(--accent-hover); --accent-sel-soft: var(--accent-soft); --on-accent-sel: var(--text-on-accent);
+  --accent-link: var(--accent); --accent-link-hover: var(--accent-hover); --accent-link-soft: var(--accent-soft); --on-accent-link: var(--text-on-accent);
+  /* Графики «Отчётов» и поиска: свой цвет, акцент его не меняет. */
+  --chart: #4c8dff;
 
   --red: #ef7a72;
   /* Пузырьки «нового» (счётчики, точки): всегда красные с белым текстом, акцентный цвет их не меняет. */
@@ -40,24 +48,24 @@
   --purple: #a283e0;
   --purple-soft: #2f2640;
 
-  --line-hover: #4a4c57;
-  --line-btn-hover: #484a55;
+  --line-hover: #4c4c50;
+  --line-btn-hover: #4a4a4e;
   --line-danger: #5a2f31;
   --line-warn: #54421f;
   --line-ok: #2c5340;
-  --switch-off: #3a3c45;
-  --switch-off-hover: #474954;
+  --switch-off: #3d3d40;
+  --switch-off-hover: #4a4a4d;
   --knob: #ffffff;
-  --scroll: #34353d;
-  --scroll-hover: #4a4c57;
+  --scroll: #363638;
+  --scroll-hover: #4c4c50;
   --selection: #2f4d86;
-  --track: #2d2e35;
-  --fill-muted: #6a6c78;
-  --fill-org: #6e7180;
-  --score-low: #2a2b32;
-  --tooltip-bg: #0e0f12;
-  --tooltip-text: #ececef;
-  --accent-base: #1b1c20;
+  --track: #2f2f31;
+  --fill-muted: #6e6e72;
+  --fill-org: #727276;
+  --score-low: #2c2c2e;
+  --tooltip-bg: #0f0f10;
+  --tooltip-text: #ededed;
+  --accent-base: #1c1c1d;
 
   --r-xs: 3px;
   --r-sm: 5px;
@@ -77,7 +85,7 @@
   --row-h: 44px;
   --ctl-h: 30px;
   --topbar-h: 48px;
-  --titlebar-h: 40px;
+  --titlebar-h: 44px;
   --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45);
 
   --t: 140ms;
@@ -121,6 +129,7 @@
   --accent: #1a56c4;
   --accent-hover: #1646a3;
   --accent-soft: #dbe7ff;
+  --chart: #1a56c4;
 
   --red: #a9261f;
   --red-soft: #fbe3e1;

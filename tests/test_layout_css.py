@@ -13,5 +13,6 @@ def test_root_is_sized_by_edges_not_by_height_100():
 
 
 def test_titlebar_is_compact():
+    # 40 → 44 px по просьбе Макса (ADR-104): заголовок «чуть-чуть шире по высоте», но всё ещё компактный.
     tokens = (STYLES / "tokens.css").read_text(encoding="utf-8")
-    assert re.search(r"--titlebar-h:\s*40px", tokens)
+    assert re.search(r"--titlebar-h:\s*44px", tokens)

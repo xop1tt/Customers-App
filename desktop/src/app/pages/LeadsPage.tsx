@@ -26,7 +26,8 @@ export function LeadsPage() {
   const desc = device.listSortDescending;
   const since = useNewSince();
   const rows = useMemo(() => sortLeads(visibleLeads(leads, section, filter, since), sortKey, desc), [leads, section, filter, sortKey, desc, since]);
-  const rowH = device.compactRows ? 34 : 48;
+  // Высота строки растёт вместе с размером шрифтов (настройка «Размер шрифтов»).
+  const rowH = Math.round(48 * (device.fontScale || 1));
   const selected = useMemo(() => new Set(selection), [selection]);
 
   // ---- виртуализация

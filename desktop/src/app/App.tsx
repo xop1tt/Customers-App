@@ -2,7 +2,7 @@ import { QuickSearch, toggleQuick } from "./QuickSearch";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { isLeadList } from "../lib/leads";
-import { applyAccent, applyTheme, resolveTheme, systemIsDark } from "../lib/theme";
+import { applyAccent, applyFontScale, applyTheme, resolveTheme, systemIsDark } from "../lib/theme";
 import { resolveLanguage, setLanguage, systemLanguage } from "../lib/i18n";
 import { BASE_AUTO } from "../lib/autoScale";
 import { isHidden } from "../lib/visibility";
@@ -75,13 +75,14 @@ export function App() {
     const apply = () => {
       const theme = resolveTheme(device.theme, systemIsDark());
       applyTheme(theme);
-      applyAccent(device.accent, theme);
+      applyAccent(device.accent, theme, device.accentParts);
     };
     apply();
     if (device.theme !== "system" || !media) return;
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [device.theme, device.accent]);
+  }, [device.theme, device.accent, device.accentParts]);
+  useEffect(() => { applyFontScale(device.fontScale); }, [device.fontScale]);
   useEffect(() => {
     const lang = resolveLanguage(device.language, systemLanguage());
     setLanguage(lang);
