@@ -26,6 +26,8 @@
 
 ## 3. CRM: правила RLS (этап 3)
 
+Изоляция организаций (Workspace) друг от друга и её матричные тесты — [MULTI_TENANCY.md](MULTI_TENANCY.md) (ADR-108).
+
 Функции прав (`security definer`, `stable`, `set search_path = ''`, `revoke all from public, anon`):
 
 ```sql
