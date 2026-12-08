@@ -70,7 +70,7 @@ export function PipelineEditor({ onClose }: { onClose: () => void }) {
               <Select small value={String(st.kind ?? "open")} width={130} disabled={!can} options={KINDS}
                 onChange={(kind) => void run(api.wsSave("pipeline_stages", st.id, { kind, probability: kind === "won" ? 100 : kind === "lost" ? 0 : num(st.probability) }))} />
               <NumberInput value={num(st.probability)} min={0} max={100} suffix="%" width={90} onChange={(v) => { if (can) void run(api.wsSave("pipeline_stages", st.id, { probability: v })); }} />
-              {can && stages.length > 1 && <IconButton icon="trash" tip="Удалить этап" onClick={() => setRemoving(st)} />}
+              {can && stages.length > 1 && <IconButton icon="trash" danger tip="Удалить этап" onClick={() => setRemoving(st)} />}
             </li>
           ))}
         </ul>
@@ -169,7 +169,7 @@ export function RolesEditor({ onClose }: { onClose: () => void }) {
               {can && !r.system && r.rank < myRank && (
                 <>
                   <IconButton icon="edit" tip="Изменить" onClick={() => setEdit(r)} />
-                  <IconButton icon="trash" tip="Удалить" onClick={async () => {
+                  <IconButton icon="trash" danger tip="Удалить" onClick={async () => {
                     if (await confirmDialog({ title: `Удалить роль «${r.name}»?`, message: "Удалить можно роль, которой не пользуются участники и приглашения.", confirm: "Удалить", danger: true })) {
                       await attempt(() => api.wsDeleteRole(r.key));
                       await reload();

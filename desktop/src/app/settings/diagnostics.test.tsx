@@ -1,4 +1,4 @@
-// Отправка отчётов разработчику в «Настройки → Диагностика» (ADR-106).
+// Отправка отчётов разработчику в «Настройки → Диагностика» (ADR-107).
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boot, getState } from "../../state/store";

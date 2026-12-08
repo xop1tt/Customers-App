@@ -64,7 +64,7 @@ export function AttachmentsSection({ e, data }: { e: EntityMeta; data: WsCard })
                 <span className="ellipsis grow">{String(a.name)}</span>
                 <span className="faint">{typeof a.size === "number" ? bytes(a.size) : ""}</span>
               </button>
-              <IconButton icon="trash" tip="Удалить" onClick={() => void removeFile(a.id, String(a.name))} />
+              <IconButton icon="trash" danger tip="Удалить" onClick={() => void removeFile(a.id, String(a.name))} />
             </li>
           ))}
         </ul>

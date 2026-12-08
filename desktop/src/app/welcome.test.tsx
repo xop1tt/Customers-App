@@ -50,7 +50,7 @@ describe("мастер первого запуска", () => {
     fireEvent.change(screen.getByLabelText("Подпись в письмах"), { target: { value: "Алексей, Студия «Пиксель»" } });
     click("Далее");
 
-    // Отправка отчётов разработчику (ADR-106): видно, что и куда уходит, и можно отказаться.
+    // Отправка отчётов разработчику (ADR-107): видно, что и куда уходит, и можно отказаться.
     await screen.findByRole("heading", { name: "Помощь в исправлении ошибок" });
     expect(screen.getByText(/Данных клиентов и сделок/)).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Спрашивать после сбоя/ }).getAttribute("aria-checked")).toBe("true");

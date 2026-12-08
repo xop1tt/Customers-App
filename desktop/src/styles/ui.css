@@ -13,8 +13,10 @@
 .btn-primary { background: var(--accent-btn); border-color: var(--accent-btn); color: var(--on-accent-btn); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-btn-hover); border-color: var(--accent-btn-hover); }
 .btn-primary:active:not(:disabled) { filter: brightness(0.92); background: var(--accent-btn); }
-.btn-danger { background: transparent; border-color: var(--line-danger); color: var(--red); }
-.btn-danger:hover:not(:disabled) { background: var(--red-soft); border-color: var(--red); }
+/* «Зона риска» (удалить, выйти): белый текст, красные фон и обводка — заметно на любом экране. */
+.btn-danger { background: var(--danger-bg); border-color: var(--danger-bg); color: var(--danger-fg); }
+.btn-danger:hover:not(:disabled) { background: var(--danger-bg-hover); border-color: var(--danger-bg-hover); }
+.btn-danger:active:not(:disabled) { filter: brightness(0.92); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); border-color: transparent; color: var(--text); }
 .btn-subtle { background: transparent; border-color: var(--line); }
@@ -28,6 +30,9 @@
 .icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .icon-btn.active { background: var(--bg-active); color: var(--text); }
 .icon-btn:disabled { opacity: 0.4; }
+.icon-btn-danger, .icon-btn-danger.active { background: var(--danger-bg); color: var(--danger-fg); }
+.icon-btn-danger:hover:not(:disabled) { background: var(--danger-bg-hover); color: var(--danger-fg); }
+.select-lead { display: inline-flex; align-items: center; flex: none; }
 
 .spinner { display: inline-block; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; flex: none; }
 
@@ -90,6 +95,8 @@
 .menu-item.active, .option.hot, .menu-item:hover:not(:disabled), .option:hover { background: var(--bg-active); }
 .menu-item:disabled { opacity: 0.4; }
 .menu-item.danger { color: var(--red); }
+.menu-item.danger:hover:not(:disabled), .menu-item.danger.active { background: var(--danger-bg); color: var(--danger-fg); }
+.menu-item.danger:hover:not(:disabled) .menu-icon, .menu-item.danger.active .menu-icon { color: inherit; }
 .menu-icon { display: grid; place-items: center; width: 18px; flex: none; color: var(--text-2); }
 .menu-hint { color: var(--text-3); font-size: var(--fs-sm); padding-left: 16px; }
 .menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }

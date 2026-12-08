@@ -7,13 +7,15 @@ import { DISCUSSABLE, DiscussDialog } from "./Discuss";
 import { AttachmentsSection } from "./Attachments";
 import { canMerge, MergeDialog, MergeUndo } from "./MergeDialog";
 import { CommsBar, NextStep } from "./Comms";
+import { TaskJournal, TaskNextStep } from "./TaskFlow";
+import { flowState, journalOf } from "../../lib/taskFlow";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import type { ChatCardType, CrmRecord, WsCard, WsConflict } from "../../api/types";
 import { byTable, can, cellText, CURRENCIES, ENUMS, ENTITIES, type EntityMeta, type FieldMeta, fromInput, type Lookup, memberName, STATUS_TONE, toInput } from "../../lib/crm";
 import { fullRu, money, shortRelative } from "../../lib/format";
 import { buildTimeline, filterTimeline, relatedForTimeline, type TimelineFilter, type TimelineSource } from "../../lib/timeline";
-import { Button, EmptyState, Field, IconButton, Notice, Segmented, Select, Spinner, Tabs, Tag, TextArea, TextInput } from "../../ui/kit";
+import { Avatar, Button, EmptyState, Field, IconButton, Notice, Segmented, Select, Spinner, Tabs, Tag, TextArea, TextInput } from "../../ui/kit";
 import { Icon } from "../../ui/icons";
 import { confirmDialog } from "../../ui/overlay";
 import { attempt, openRecord, toast, useStore } from "../../state/store";
@@ -21,7 +23,7 @@ import { actionsFor, actionUrl } from "../../state/market";
 import { openLink } from "../../state/actions";
 import { defaultStage, stagesOf, useLookup, useWsQuery } from "./useCrm";
 
-type Tab = "overview" | "feed" | "tasks";
+type Tab = "overview" | "feed" | "tasks" | "history";
 
 export function CrmCard() {
   const record = useStore((s) => s.record);
@@ -42,7 +44,7 @@ function FieldInput({ f, e, value, lk, onCommit, disabled, pipeline }: { f: Fiel
     <Select value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(v) => onCommit(v || null)} options={allowEmpty ? [none, ...options] : options} width="100%" />
   );
   switch (f.kind) {
-    case "member": return select(lk.members.map((m) => ({ value: m.userId, label: m.displayName })));
+    case "member": return select(lk.members.map((m) => ({ value: m.userId, label: m.displayName, lead: <Avatar name={m.displayName} src={m.avatarPath} size={18} /> })));
     case "enum": return select(Object.entries(ENUMS[`${e.table}.${f.name}`] ?? {}).map(([v, label]) => ({ value: v, label })), false);
     case "currency": return select(CURRENCIES.map((c) => ({ value: c, label: c })), false);
     case "company": return select([...lk.companies.values()].filter((c) => !c.deleted_at).map((c) => ({ value: c.id, label: String(c.name ?? "") })));
@@ -177,18 +179,25 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
     await attempt(() => api.wsDelete(e.table, id));
   };
 
+  const journal = e.type === "task" ? journalOf(data.activities, id) : [];
+  const flow = e.type === "task" ? flowState(r, journal) : null;
   const tabs: { id: Tab; label: string }[] = [{ id: "overview", label: "Обзор" }];
   if (e.type !== "task") tabs.push({ id: "feed", label: "Лента" }, { id: "tasks", label: `Задачи${data.tasks?.length ? ` · ${data.tasks.length}` : ""}` });
+  else tabs.push({ id: "history", label: `История${journal.length ? ` · ${journal.length}` : ""}` });
 
   return (
     <div className="inspector-body">
       <div className="insp-head">
-        <div className="row insp-tags">
-          <Tag><Icon name={e.icon} size={12} /> {e.one}</Tag>
-          {status && <Tag tone={STATUS_TONE[String(r.status)] ?? "gray"}>{status}</Tag>}
-          {e.type === "deal" && typeof r.amount === "number" && <Tag tone="blue">{money(r.amount, String(r.currency ?? "RUB"))}</Tag>}
-          {r.archived_at && <Tag icon="archive">В архиве</Tag>}
-          {r.deleted_at && <Tag tone="red" icon="trash">Удалено</Tag>}
+        <div className="row insp-top">
+          <div className="row insp-tags">
+            <Tag><Icon name={e.icon} size={12} /> {e.one}</Tag>
+            {status && <Tag tone={STATUS_TONE[String(r.status)] ?? "gray"}>{status}</Tag>}
+            {flow?.label && <Tag tone={flow.step === "recall" ? "orange" : flow.step === "reached" ? "green" : "blue"} icon={flow.step === "email" ? "mail" : "phone"}>{flow.label}</Tag>}
+            {e.type === "deal" && typeof r.amount === "number" && <Tag tone="blue">{money(r.amount, String(r.currency ?? "RUB"))}</Tag>}
+            {r.archived_at && <Tag icon="archive">В архиве</Tag>}
+            {r.deleted_at && <Tag tone="red" icon="trash">Удалено</Tag>}
+          </div>
+          <IconButton icon="x" className="insp-close" tip="Закрыть (Esc)" aria-label="Закрыть" onClick={() => openRecord(e.table, null)} />
         </div>
         <h3 className="insp-title selectable">{e.title(r)}</h3>
         <WatchingNow type={e.type} id={r.id} />
@@ -200,7 +209,6 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
           {e.type === "task" && editable && (
             <IconButton icon="check" tip={r.status === "done" ? "Вернуть в работу" : "Выполнено"} active={r.status === "done"} onClick={() => save({ status: r.status === "done" ? "todo" : "done" })} />
           )}
-          {"archived_at" in r && editable && <IconButton icon="archive" tip={r.archived_at ? "Вернуть из архива" : "В архив"} active={!!r.archived_at} onClick={() => save({ archived_at: r.archived_at ? null : new Date().toISOString() })} />}
           {!r.deleted_at && actionsFor(market, e.type).map(({ app, action }) => (
             <Button key={`${app.app_id}:${action.id}`} small variant="ghost" title={`${app.name}: ${action.label}`} onClick={() => {
               const url = actionUrl(action, app.scopes, { id, type: e.type, title: e.title(r) });
@@ -208,14 +216,15 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
             }}><span aria-hidden>{app.icon}</span> {action.label}</Button>
           ))}
           <span className="grow" />
-          {DISCUSSABLE.includes(e.type) && !r.deleted_at && chatOn && perms.includes("records.create") && (
-            <Button small variant="ghost" icon="chat" onClick={() => setDiscussing(true)}>Обсудить</Button>
-          )}
           {(e.type === "company" || e.type === "contact") && !r.deleted_at && canMerge(perms) && <IconButton icon="merge" tip="Объединить с дубликатом" onClick={() => setMerging(true)} />}
+          {/* Порядок справа: «Отправить» → «В архив» → «Удалить» (зона риска). «Закрыть» — в правом верхнем углу. */}
+          {DISCUSSABLE.includes(e.type) && !r.deleted_at && chatOn && perms.includes("records.create") && (
+            <Button small variant="ghost" icon="share" onClick={() => setDiscussing(true)}>Отправить</Button>
+          )}
+          {"archived_at" in r && editable && <IconButton icon="archive" tip={r.archived_at ? "Вернуть из архива" : "В архив"} active={!!r.archived_at} onClick={() => save({ archived_at: r.archived_at ? null : new Date().toISOString() })} />}
           {deletable && (r.deleted_at
             ? <Button small icon="refresh" onClick={() => void attempt(() => api.wsRestore(e.table, id))}>Восстановить</Button>
-            : <IconButton icon="trash" tip="Удалить" onClick={() => void remove()} />)}
-          <IconButton icon="x" tip="Закрыть (Esc)" aria-label="Закрыть" onClick={() => openRecord(e.table, null)} />
+            : <IconButton icon="trash" danger tip="Удалить" onClick={() => void remove()} />)}
         </div>
       </div>
       {discussing && DISCUSSABLE.includes(e.type) && <DiscussDialog type={e.type as ChatCardType} id={id} title={e.title(r)} onClose={() => setDiscussing(false)} />}
@@ -225,7 +234,9 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
         <div className="insp-sections">
           {(e.type === "company" || e.type === "contact") && <MergeUndo table={e.table} id={id} />}
           {data.conflicts.map((c) => <ConflictNotice key={c.id} c={c} e={e} lk={lk} />)}
+          {tab === "overview" && e.type === "task" && <TaskNextStep task={r} journal={journal} lk={lk} editable={editable} />}
           {tab === "overview" && <Overview e={e} data={data} lk={lk} editable={editable} save={save} />}
+          {tab === "history" && <TaskJournal task={r} journal={journal} lk={lk} />}
           {tab === "feed" && <Feed e={e} data={data} lk={lk} />}
           {tab === "tasks" && <Tasks e={e} id={id} tasks={data.tasks ?? []} lk={lk} />}
         </div>

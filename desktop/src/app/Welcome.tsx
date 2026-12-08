@@ -244,7 +244,7 @@ function CommsStep({ signature, onSignature }: { signature: string; onSignature:
   );
 }
 
-/** Отправка отчётов о сбоях разработчику (ADR-106). Выбор сохраняется сразу и меняется в «Настройки → Диагностика». */
+/** Отправка отчётов о сбоях разработчику (ADR-107). Выбор сохраняется сразу и меняется в «Настройки → Диагностика». */
 function DiagnosticsStep() {
   const ask = useStore((s) => s.device.reportsOfferAfterCrash);
   const value = ask ? "ask" : "off";

@@ -413,6 +413,7 @@ impl Core {
                     out["dealContacts"] = by("deal_contacts", "deal_id")?;
                 }
                 "contacts" => out["dealLinks"] = by("deal_contacts", "contact_id")?,
+                "tasks" => out["activities"] = json!(st.task_journal(&out["record"])?),
                 _ => {}
             }
             let conflicts: Vec<Value> = st.conflicts()?.into_iter().filter(|c| c["entityId"] == id).collect();
