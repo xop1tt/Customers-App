@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkConfig, setConfig } from "./config";
-import { listParams, quote } from "./query";
+import { listParams, phoneDigits, quote } from "./query";
 import { entity, ENTITIES } from "./schema";
 import { keys, name, phone, domain, email } from "./dedupe";
 import { currentSession, refresh, resetHttpForTests, rest, signIn } from "./http";
@@ -56,10 +56,23 @@ describe("запрос списка → PostgREST", () => {
     expect(s).toContain(`name.ilike."*50\\\\%\\\\_off*"`);
   });
 
-  it("поиск: текст — подстрокой, телефоны и почта — точным элементом массива", () => {
-    const s = and(listParams(companies, { search: " Ромашка " }, WS, ME));
+  it("поиск на сервере с search_text (W2): подстрока по всем полям, телефон — ещё и цифрами", () => {
+    expect(and(listParams(companies, { search: " Ромашка " }, WS, ME))).toContain(`search_text.ilike."*Ромашка*"`);
+    const phoneSearch = and(listParams(entity("contacts"), { search: "916 12-3" }, WS, ME));
+    expect(phoneSearch).toContain(`or(search_text.ilike."*916 12-3*",search_text.ilike."*916123*")`);
+    expect(and(listParams(companies, { search: "50%_off" }, WS, ME))).toContain(`search_text.ilike."*50\\\\%\\\\_off*"`);
+    expect(phoneDigits("+7 (916)")).toBe("7916");
+    expect(phoneDigits("12")).toBeNull();
+    expect(phoneDigits("916123")).toBeNull(); // уже только цифры — второе условие не нужно
+    // У сущностей без search_text — поля поиска по отдельности.
+    expect(and(listParams(entity("notes"), { search: "звонок" }, WS, ME))).toContain(`body.ilike."*звонок*"`);
+  });
+
+  it("поиск на старом сервере без search_text: текст — подстрокой, телефоны и почта — точным элементом", () => {
+    const s = and(listParams(companies, { search: " Ромашка " }, WS, ME, new Date(), true, false));
     expect(s).toContain(`name.ilike."*Ромашка*"`);
     expect(s).toContain(`phones.cs.{"Ромашка"}`);
+    expect(s).not.toContain("search_text");
   });
 
   it("сортировка: пустые в конце, затем порядок по умолчанию; лимит не больше 5000", () => {

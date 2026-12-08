@@ -1,6 +1,9 @@
 // Системные диалоги и буфер обмена. В Tauri работают через плагины; в браузере (демо и тесты) подставляются безопасные замены.
 
-import { isTauri } from "../api/backend";
+import { isTauri, isWeb } from "../api/backend";
+
+/** Путь «сохранить как» в веб-версии: файл отдаётся браузеру загрузкой с этим именем (api/web/files.ts). */
+export const WEB_DOWNLOAD = "web-download:";
 
 export async function pickFolder(title: string, defaultPath?: string): Promise<string | null> {
   if (!isTauri) return "/Users/demo/Documents/Customers";
@@ -17,6 +20,7 @@ export async function pickFile(title: string, extensions?: string[]): Promise<st
 }
 
 export async function pickSavePath(title: string, defaultName: string, extension: string): Promise<string | null> {
+  if (isWeb) return `${WEB_DOWNLOAD}${defaultName}`;
   if (!isTauri) return `/Users/demo/Documents/${defaultName}`;
   const { save } = await import("@tauri-apps/plugin-dialog");
   const r = await save({ title, defaultPath: defaultName, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });

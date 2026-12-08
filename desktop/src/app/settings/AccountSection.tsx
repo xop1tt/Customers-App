@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isWeb } from "../../api/backend";
 import { api } from "../../api";
 import { avatarFromFile } from "../../lib/avatar";
 import { Avatar, Button, Field, Group, Notice, PasswordInput, SettingRow, Tag, TextInput } from "../../ui/kit";
@@ -124,7 +125,7 @@ function CloudAccountActions() {
   return (
     <>
       <Group title="Облачный аккаунт" sub="profile">
-        <SettingRow title="Удалить облачный аккаунт" hint="Все облачные данные будут стёрты без возможности восстановления. Данные на этом компьютере останутся."><Button variant="danger" onClick={() => setDialog("delete")}>Удалить…</Button></SettingRow>
+        <SettingRow title="Удалить облачный аккаунт" hint={isWeb ? "Все облачные данные будут стёрты без возможности восстановления." : "Все облачные данные будут стёрты без возможности восстановления. Данные на этом компьютере останутся."}><Button variant="danger" onClick={() => setDialog("delete")}>Удалить…</Button></SettingRow>
       </Group>
       {dialog === "delete" && <DeleteDialog onClose={() => setDialog(null)} />}
     </>

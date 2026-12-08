@@ -197,6 +197,9 @@ def http_stub():
     with db() as c:
         if c.execute("select to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is not null").fetchone()[0]:
             pytest.fail("на стенде настоящий pg_net: тест рассчитан на заглушку")
+        # Схему extensions создаёт миграция серверного поиска (pg_trgm); тест убирает только то, что добавил сам.
+        had_schema = c.execute("select to_regnamespace('extensions') is not null").fetchone()[0]
+        had_pgcrypto = c.execute("select exists (select 1 from pg_extension where extname = 'pgcrypto')").fetchone()[0]
         c.execute("""
             create schema if not exists extensions;
             create extension if not exists pgcrypto with schema extensions;
@@ -211,7 +214,11 @@ def http_stub():
     yield
     with db() as c:
         c.execute("update private.market_relay set url = null where id = 1")
-        c.execute("drop schema net cascade; drop extension if exists pgcrypto; drop schema if exists extensions")
+        c.execute("drop schema net cascade")
+        if not had_pgcrypto:
+            c.execute("drop extension if exists pgcrypto")
+        if not had_schema:
+            c.execute("drop schema if exists extensions")
 
 
 RELAY = "https://relay.test/functions/v1/market-relay"

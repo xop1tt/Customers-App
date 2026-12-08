@@ -7,6 +7,7 @@
 
 import { json } from "../_shared/http.ts";
 import { authAdmin } from "../_shared/db.ts";
+import { withCors } from "../_shared/cors.ts";
 
 const MAX_AUTH_AGE_SEC = 600;
 
@@ -32,7 +33,7 @@ export function passwordAuthTime(claims: Record<string, unknown>): number | null
   return times.length ? Math.max(...times) : null;
 }
 
-export async function handler(req: Request): Promise<Response> {
+async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ ok: false, reason: "method_not_allowed" }, 405);
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token) return json({ ok: false, reason: "unauthorized", message: "Войдите в учётную запись." }, 401);
@@ -58,3 +59,6 @@ export async function handler(req: Request): Promise<Response> {
   console.log("delete-account: user deleted");
   return json({ ok: true });
 }
+
+/** Вызов из браузера веб-версии разрешён только с адресов WEB_ORIGINS (W5); без Origin — как раньше. */
+export const handler = withCors(handle);

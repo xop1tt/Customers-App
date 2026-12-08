@@ -9,6 +9,7 @@ import { env, hookError, json } from "../_shared/http.ts";
 import { rpc, supabaseUrl } from "../_shared/db.ts";
 import { limitMessage, type Verdict } from "../_shared/messages.ts";
 import { type HookPayload, planMails, safeRedirect } from "../_shared/plan.ts";
+import { parseOrigins } from "../_shared/cors.ts";
 import { type Mail, sendMail, smtpConfigFromEnv } from "../_shared/smtp.ts";
 import { BANNER_CID, BANNER_PNG_BASE64 } from "../_shared/banner.ts";
 import { render, verifyLink } from "../_shared/templates.ts";
@@ -56,7 +57,7 @@ export async function handler(req: Request): Promise<Response> {
   const payload = JSON.parse(body) as HookPayload;
   const base = Deno.env.get("LEADGEN_PUBLIC_URL") || supabaseUrl();
   const redirect = safeRedirect(payload.email_data.redirect_to, payload.email_data.site_url,
-    Deno.env.get("APP_REDIRECT_PREFIX") || "leadgenerator://");
+    Deno.env.get("APP_REDIRECT_PREFIX") || "leadgenerator://", parseOrigins(Deno.env.get("WEB_ORIGINS")));
   const minutes = Math.round(Number(Deno.env.get("OTP_EXPIRY_SECONDS") || 900) / 60);
   const mails: Mail[] = plan.mails.map((m) => {
     const r = render({

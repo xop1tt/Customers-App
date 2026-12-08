@@ -6,6 +6,7 @@ import { clientIp } from "./ip.ts";
 import { render, verifyLink } from "./templates.ts";
 import { buildMessage, SmtpError } from "./smtp.ts";
 import { limitMessage } from "./messages.ts";
+import { parseOrigins, withCors } from "./cors.ts";
 
 // Тестовый секрет собирается при запуске: готовый литерал "v1,whsec_…" secret scanning считает утечкой.
 const SECRET = `v1,whsec_${btoa("test-hook-secret-1234567890abcdef")}`;
@@ -66,6 +67,13 @@ Deno.test("plan: notifications skipped, header injection in address rejected", (
 Deno.test("redirect only into the app scheme", () => {
   assertEquals(safeRedirect("leadgenerator://auth/callback", "site", "leadgenerator://"), "leadgenerator://auth/callback");
   assertEquals(safeRedirect("https://evil.example", "site", "leadgenerator://"), "site");
+  // Веб-версия (W5): только сайты из WEB_ORIGINS, целиком по origin.
+  const web = parseOrigins("https://crm.example.ru");
+  assertEquals(safeRedirect("https://crm.example.ru/", "site", "leadgenerator://", web), "https://crm.example.ru/");
+  assertEquals(safeRedirect("https://crm.example.ru.evil.example/", "site", "leadgenerator://", web), "site");
+  assertEquals(safeRedirect("https://x@crm.example.ru/", "site", "leadgenerator://", web), "site");
+  assertEquals(safeRedirect("http://crm.example.ru/", "site", "leadgenerator://", web), "site");
+  assertEquals(safeRedirect("not a url", "site", "leadgenerator://", web), "site");
 });
 
 Deno.test("client ip: trusted header first, last hop of x-forwarded-for", () => {
@@ -111,4 +119,35 @@ Deno.test("templates: inactive warning has keep link, dates, no code", () => {
   assert(r.text.includes("1 января 2027"));
   assert(!r.text.includes("Код:"));
   assert(r.html.includes("Сохранить аккаунт"));
+});
+
+Deno.test("cors: WEB_ORIGINS accepts exact https sites and localhost only", () => {
+  const o = parseOrigins(" https://crm.example.ru , http://localhost:1420,https://a.example/path,*,http://evil.example,https://u:p@x.example,");
+  assertEquals([...o], ["https://crm.example.ru", "http://localhost:1420"]);
+  assertEquals(parseOrigins(undefined).size, 0);
+});
+
+Deno.test("cors: preflight and response headers for allowed site, refusal for others, app requests unchanged", async () => {
+  Deno.env.set("WEB_ORIGINS", "https://crm.example.ru");
+  let calls = 0;
+  const h = withCors(() => {
+    calls++;
+    return Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } }));
+  });
+  const pre = await h(new Request("https://f/x", { method: "OPTIONS", headers: { origin: "https://crm.example.ru" } }));
+  assertEquals(pre.status, 204);
+  assertEquals(pre.headers.get("access-control-allow-origin"), "https://crm.example.ru");
+  assertEquals(pre.headers.get("access-control-allow-headers"), "authorization, apikey, content-type, x-client-info");
+  assertEquals(calls, 0);
+  const ok = await h(new Request("https://f/x", { method: "POST", headers: { origin: "https://crm.example.ru" } }));
+  assertEquals([ok.status, ok.headers.get("access-control-allow-origin"), ok.headers.get("vary")], [200, "https://crm.example.ru", "Origin"]);
+  assertEquals(await ok.json(), { ok: true });
+  const evil = await h(new Request("https://f/x", { method: "POST", headers: { origin: "https://evil.example" } }));
+  assertEquals([evil.status, evil.headers.get("access-control-allow-origin")], [403, null]);
+  assertEquals(calls, 1); // чужой сайт до обработчика не доходит
+  const app = await h(new Request("https://f/x", { method: "POST" }));
+  assertEquals([app.status, app.headers.get("access-control-allow-origin")], [200, null]);
+  Deno.env.delete("WEB_ORIGINS");
+  const off = await h(new Request("https://f/x", { method: "OPTIONS", headers: { origin: "https://crm.example.ru" } }));
+  assertEquals(off.status, 403);
 });

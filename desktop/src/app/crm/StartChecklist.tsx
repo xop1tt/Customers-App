@@ -2,6 +2,7 @@
 // сделано или её скрыли («Скрыть» помнится на этом устройстве). Факты берутся из обычных списков CRM и копий.
 
 import { useEffect, useState } from "react";
+import { isWeb } from "../../api/backend";
 import { api } from "../../api";
 import { showChecklist, startChecklist, type StartFacts, type StartItemId } from "../../lib/onboarding";
 import { Button, ProgressBar } from "../../ui/kit";
@@ -29,7 +30,8 @@ export function StartChecklist({ tick = 0 }: { tick?: number }) {
     ]).then(([c, d, t, b]) => {
       if (!live) return;
       const count = (r: { total: number; items: unknown[] }) => Math.max(r.total, r.items.length);
-      setFacts({ wizardDone: !!account?.welcomeDone, companies: count(c), deals: count(d), tasks: count(t), backup: b.length > 0 || !!account?.autoBackup });
+      setFacts({ wizardDone: !!account?.welcomeDone, companies: count(c), deals: count(d), tasks: count(t), // Веб-версия хранит данные только на сервере (его копирует облако): шага «резервная копия» для неё нет.
+        backup: isWeb || b.length > 0 || !!account?.autoBackup });
     }).catch(() => {});
     return () => { live = false; };
   }, [hidden, tick, wsVersion, account?.welcomeDone, account?.autoBackup]);

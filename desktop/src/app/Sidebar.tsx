@@ -1,4 +1,5 @@
 import { can } from "../lib/crm";
+import { settingsAvailable } from "../lib/webScope";
 import { NotificationsPopover } from "./team/Notifications";
 import { useEffect, useRef, useState } from "react";
 import { count, type SectionId, SECTIONS } from "../lib/leads";
@@ -285,7 +286,7 @@ export function AccountBar({ withUpdate = true }: { withUpdate?: boolean } = {})
     ];
     return [
       { label: "Прочитать все", icon: "check", disabled: unread === 0, onSelect: () => void attempt(() => api.wsChat("notifications_mark_read", { ids: null })).then(() => pollChat()) },
-      { label: "Настройки уведомлений", icon: "settings", onSelect: () => openSettings("notifications") },
+      ...(settingsAvailable("notifications") ? [{ label: "Настройки уведомлений", icon: "settings", onSelect: () => openSettings("notifications") }] : []),
       { separator: true },
       muted
         ? { label: "Включить уведомления", icon: "bell", onSelect: () => { setMute(0); toast("Уведомления включены."); } }

@@ -13,6 +13,7 @@ import { SourcesSection } from "./SourcesSection";
 import { OutreachSection } from "./OutreachSection";
 import { ReportsSection, UpdatesSection } from "./SystemSections";
 import { AiSection } from "./AiSection";
+import { settingsAvailable } from "../../lib/webScope";
 
 interface Item { id: SettingsSection; title: string; icon: string }
 
@@ -47,7 +48,9 @@ export const CATEGORIES: { title: string; items: Item[] }[] = [
 export function canAdminister(perms: string[] | undefined): boolean {
   return !!perms && (perms.includes("workspace.manage") || perms.includes("members.manage"));
 }
-const ALL = CATEGORIES.flatMap((c) => c.items);
+/** Категории и разделы, которые есть в этой сборке: в веб-версии — только то, что работает в браузере. */
+export const visibleCategories = () => CATEGORIES.map((c) => ({ ...c, items: c.items.filter((i) => settingsAvailable(i.id)) })).filter((c) => c.items.length > 0);
+const ALL = CATEGORIES.flatMap((c) => c.items).filter((i) => settingsAvailable(i.id));
 
 export function Settings() {
   const section = useStore((s) => s.settings);
@@ -75,7 +78,7 @@ export function Settings() {
       <div className="settings" role="dialog" aria-modal="true" aria-label="Настройки">
         <nav className="settings-nav" aria-label="Разделы настроек">
           <h3 className="settings-title">Настройки</h3>
-          {CATEGORIES.map((c) => (
+          {visibleCategories().map((c) => (
             <div key={c.title} className="settings-cat">
               <div className="nav-title">{c.title}</div>
               {c.items.map((s) => (
