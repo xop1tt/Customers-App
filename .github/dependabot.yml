@@ -48,6 +48,11 @@ updates:
     open-pull-requests-limit: 5
     labels: [dependencies]
     commit-message: {prefix: "deps(cargo)", include: scope}
+    ignore:
+      # Версии должны совпадать с теми, что использует wry (Tauri) для WebView2 (shell.rs, автозаполнение).
+      # Отдельное обновление не собирается на Windows; меняются вручную вместе с Tauri.
+      - dependency-name: "webview2-com"
+      - dependency-name: "windows-core"
     groups:
       cargo-security: {applies-to: security-updates, patterns: ["*"]}
       tauri-rust: {applies-to: version-updates, patterns: ["tauri", "tauri-*", "wry", "tao"]}
