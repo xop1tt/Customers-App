@@ -508,7 +508,8 @@ def test_crash_triage_reads_untrusted_text_only_from_event_json():
     assert set(wf[True]) == {"issues"} and wf[True]["issues"]["types"] == ["opened", "reopened"]
     job = wf["jobs"]["triage"]
     assert job["permissions"] == {"contents": "read", "issues": "write"}
-    assert wf["concurrency"]["cancel-in-progress"] is False
+    # Очередь GitHub выбрасывает ожидающие запуски: каждое событие должно обработаться.
+    assert "concurrency" not in wf and "concurrency" not in job
     text = (WF / "crash-triage.yml").read_text(encoding="utf-8")
     for run in (s.get("run", "") for s in job["steps"]):
         assert "github.event" not in run, "текст обращения не подставляется в оболочку"

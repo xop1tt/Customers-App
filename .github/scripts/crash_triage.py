@@ -25,6 +25,8 @@ from typing import Any, Protocol
 
 MARKER = re.compile(r"<!--\s*customers-crash:\s*([0-9a-f]{12})\s*-->")
 KIND = re.compile(r"Отпечаток сбоя: [0-9a-f]{12} \(([^()\n]{1,40})\)")
+# Виды сбоя, которые пишет приложение (reports::kind_of). Остальное — текст постороннего человека, в сводку не идёт.
+KINDS = {"Вылет", "Зависание", "Сбой ресурсов"}
 VERSION = re.compile(r"^Customers ([0-9][\w.+-]{0,30}), (macos|windows|linux) (\w{1,16})$", re.M)
 REPORT, TRACKING = "crash-report", "crash-tracking"
 DEFAULT_THRESHOLD = 3
@@ -55,7 +57,8 @@ def fingerprint_of(body: str | None) -> str | None:
 
 def kind_of(body: str | None) -> str:
     m = KIND.search(body or "")
-    return m.group(1).strip() if m else "Сбой"
+    kind = m.group(1).strip() if m else ""
+    return kind if kind in KINDS else "Сбой"
 
 
 def version_of(body: str | None) -> str:
@@ -178,6 +181,13 @@ def triage(api: Api, event: dict, threshold: int = DEFAULT_THRESHOLD) -> str:
             "labels": ["bug", TRACKING, label],
         })
         t = created["number"]
+        # Запуски идут без общей очереди (очередь GitHub выбрасывает ожидающие события), поэтому два отчёта
+        # в одну секунду могут открыть две задачи. Остаётся старшая, лишняя закрывается ссылкой на неё.
+        tracks = sorted(i["number"] for i in issues_with_label(api, label) if TRACKING in labels_of(i))
+        if tracks and tracks[0] != t:
+            comment(api, t, f"Задача уже открыта: #{tracks[0]}.")
+            close(api, t)
+            t = tracks[0]
         for r in reports:
             if r.get("state", "open") == "open":
                 comment(api, r["number"], f"Спасибо! Похожие сбои набрались у нескольких человек, исправление идёт в #{t}.")

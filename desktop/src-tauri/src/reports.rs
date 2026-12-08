@@ -270,7 +270,8 @@ fn normalize(line: &str) -> String {
 /// Отпечаток сбоя: 12 шестнадцатеричных знаков. Одинаковый у одной и той же неполадки на разных компьютерах
 /// и в соседних версиях: в него входят вид сбоя, тип исключения и верхние кадры стека, но не время, адреса,
 /// пути и номера строк. Личных данных в отпечатке нет, и восстановить по нему текст нельзя.
-pub fn fingerprint(kind: &str, raw: &str) -> String {
+/// `None`, если в отчёте не нашлось ни исключения, ни стека: такие отчёты не группируются.
+pub fn fingerprint(kind: &str, raw: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
     let mut parts: Vec<String> = vec![kind.to_string()];
     let ips = raw.split_once('\n').and_then(|(h, b)| {
@@ -311,10 +312,32 @@ pub fn fingerprint(kind: &str, raw: &str) -> String {
         parts.push(file);
         parts.push(normalize(message));
     } else {
-        parts.extend(raw.lines().map(str::trim).filter(|l| !l.is_empty()).take(5).map(normalize));
+        // Текстовый отчёт macOS (.crash и подобные): заголовок одинаков у разных сбоев, поэтому берутся только
+        // тип исключения и кадры упавшего потока. Нет ни того, ни другого — отпечатка нет и группировать нечего.
+        let exception = raw.lines().filter_map(|l| l.trim().strip_prefix("Exception Type:")).map(normalize).next();
+        let frames: Vec<String> = raw
+            .lines()
+            .skip_while(|l| !is_crashed_thread(l))
+            .skip(1)
+            .map(str::trim)
+            .take_while(|l| !l.is_empty())
+            .take(FINGERPRINT_FRAMES)
+            .map(normalize)
+            .collect();
+        if exception.is_none() && frames.is_empty() {
+            return None;
+        }
+        parts.extend(exception);
+        parts.extend(frames);
     }
     let digest = Sha256::digest(parts.join("\n").as_bytes());
-    hex::encode(digest)[..12].to_string()
+    Some(hex::encode(digest)[..12].to_string())
+}
+
+/// Строка «Thread 3 Crashed:» (или «Thread 3 crashed with …») в текстовом отчёте macOS.
+fn is_crashed_thread(line: &str) -> bool {
+    let l = line.trim_start();
+    l.starts_with("Thread ") && l.to_lowercase().contains(" crashed")
 }
 
 /// Скрывает в тексте отчёта то, что похоже на секреты и личные данные: адреса почты, токены и ключи
@@ -485,8 +508,8 @@ mod tests {
         assert_eq!(fingerprint("Вылет", &a), fingerprint("Вылет", &b));
         assert_ne!(fingerprint("Вылет", &a), fingerprint("Вылет", &c));
         assert_ne!(fingerprint("Вылет", &a), fingerprint("Зависание", &a));
-        assert_eq!(fingerprint("Вылет", &a).len(), 12);
-        assert!(fingerprint("Вылет", &a).chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(fingerprint("Вылет", &a).unwrap().len(), 12);
+        assert!(fingerprint("Вылет", &a).unwrap().chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     #[test]
@@ -523,5 +546,20 @@ mod tests {
         assert!(!b.contains("a.b@c.io"));
         assert_eq!(issue_body("Просто проблема"), "Просто проблема");
         assert!(!issue_body("Отпечаток сбоя: XYZ").contains("customers-crash"));
+    }
+
+    #[test]
+    fn fingerprint_of_legacy_text_report_uses_exception_and_crashed_thread() {
+        let report = |exc: &str, frame: &str| {
+            format!("Process: Customers [{}]\nPath: /Applications/Customers.app\nVersion: 1.2.3\n\nException Type: {exc}\n\nThread 0:\n0 libsystem 0x1 idle + 4\n\nThread 2 Crashed:\n0   customers   0x000000010 {frame} + 16\n1   customers   0x000000020 main + 8\n\nThread 3:\n0 x 0x1 y\n", exc.len())
+        };
+        let a = report("EXC_BAD_ACCESS (SIGSEGV)", "store::open");
+        let b = report("EXC_BAD_ACCESS (SIGSEGV)", "store::open").replace("0x000000010", "0x000000777");
+        let c = report("EXC_BAD_ACCESS (SIGSEGV)", "db::migrate");
+        let d = report("EXC_CRASH (SIGABRT)", "store::open");
+        assert_eq!(fingerprint("Вылет", &a), fingerprint("Вылет", &b));
+        assert_ne!(fingerprint("Вылет", &a), fingerprint("Вылет", &c));
+        assert_ne!(fingerprint("Вылет", &a), fingerprint("Вылет", &d));
+        assert_eq!(fingerprint("Вылет", "Process: Customers\nVersion: 1.2.3\nбез стека"), None, "без сигнатуры сбоя нет отпечатка");
     }
 }

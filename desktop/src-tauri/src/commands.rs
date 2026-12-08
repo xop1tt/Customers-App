@@ -393,7 +393,9 @@ pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
     let allowed = reports::find(&system, Some(&core.env.paths.crashes()), None);
     if let Some(file) = path.and_then(|p| allowed.into_iter().find(|f| f.path == std::path::Path::new(&p))) {
         if let Ok(raw) = std::fs::read_to_string(&file.path) {
-            text.push_str(&format!("Отпечаток сбоя: {} ({})\n\n", reports::fingerprint(&file.kind, &raw), file.kind));
+            if let Some(fp) = reports::fingerprint(&file.kind, &raw) {
+                text.push_str(&format!("Отпечаток сбоя: {fp} ({})\n\n", file.kind));
+            }
             text.push_str(&reports::summary(&raw, 25, 4000));
             text.push('\n');
         }

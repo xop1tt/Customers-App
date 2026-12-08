@@ -175,3 +175,31 @@ def test_threshold_from_environment_is_respected():
     gh = FakeGitHub()
     _, result = report(gh, "anna", threshold=1)
     assert result.startswith("открыта задача")
+
+
+def test_foreign_kind_is_not_published():
+    gh = FakeGitHub()
+    for who in ("anna", "boris", "vera"):
+        report(gh, who, body().replace("(Вылет)", "(@victim)"))
+    [t] = gh.tracking()
+    assert "@victim" not in t["body"] and "@victim" not in t["title"] and "Сбой" in t["title"]
+
+
+def test_parallel_runs_leave_one_tracking_issue():
+    gh = FakeGitHub()
+    report(gh, "anna")
+    report(gh, "boris")
+    # Другой запуск успел открыть задачу, пока этот считал отчёты.
+    original = gh.request
+
+    def racing(method, path, body=None):
+        # Чужая задача появляется сразу после того, как этот запуск её не нашёл и пошёл создавать свою.
+        if method == "POST" and path == "/issues" and not gh.tracking():
+            gh.add("github-actions[bot]", "раньше", labels=["bug", "crash-tracking", f"crash:{FP}"], bot=True)
+        return original(method, path, body)
+
+    gh.request = racing
+    _, result = report(gh, "vera")
+    open_tracks = [t for t in gh.tracking() if t["state"] == "open"]
+    assert len(gh.tracking()) == 2 and len(open_tracks) == 1
+    assert open_tracks[0]["body"] == "раньше" and result.endswith(f"#{open_tracks[0]['number']}")
