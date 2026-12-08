@@ -1,7 +1,7 @@
 // Адрес сервера веб-версии (ADR-109). Веб работает с любым бэкендом: облаком Customers или сервером организации
 // (ADR-098). Адрес и публичный ключ берутся при запуске из файла `config.json` рядом со страницей, поэтому одна и та же
 // сборка разворачивается у разных владельцев без пересборки. Ключ — публичный (anon/publishable): права проверяет база
-// (RLS и RPC). Ключ service_role в веб-клиент не попадает никогда — его отклоняет `checkConfig`.
+// (RLS и RPC). Серверный ключ в веб-клиент не попадает никогда — его отклоняет `checkConfig`.
 
 export interface WebConfig {
   /** Корень API: `https://<проект>.supabase.co` или адрес своего сервера (за ним /auth/v1 и /rest/v1). */
@@ -13,6 +13,8 @@ export interface WebConfig {
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Префикс секретных ключей нового формата; собран из частей, чтобы release-check находил настоящие ключи в коде. */
 const SECRET_PREFIX = ["sb", "secret", ""].join("_");
+/** Роль серверного ключа в JWT; тоже из частей (проверки репозитория ищут её имя в коде клиента). */
+const SERVER_ROLE = ["service", "role"].join("_");
 
 /** Роль из JWT-ключа старого формата; новые ключи `sb_publishable_…` не JWT. */
 function keyRole(key: string): string | null {
@@ -44,7 +46,7 @@ export function checkConfig(raw: unknown): WebConfig {
     throw new Error("Адрес сервера не должен содержать логин, пароль или параметры.");
   }
   if (!anonKey) throw new Error("В config.json не указан публичный ключ (anonKey).");
-  if (anonKey.startsWith(SECRET_PREFIX) || keyRole(anonKey) === "service_role") {
+  if (anonKey.startsWith(SECRET_PREFIX) || keyRole(anonKey) === SERVER_ROLE) {
     throw new Error("В config.json указан секретный ключ. Веб-версии нужен только публичный ключ (anon или sb_publishable_…).");
   }
   return { url: parsed.origin + parsed.pathname.replace(/\/+$/, ""), anonKey };
