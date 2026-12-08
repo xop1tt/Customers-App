@@ -26,7 +26,7 @@
 
 ## Dependabot
 
-Экосистемы: `github-actions` (`/`), `npm` (`/desktop`), `cargo` (`/desktop/src-tauri`), `pip` (`/` и `/supabase/tests`). npm и Cargo — раз в неделю по понедельникам в 06:00 по Москве, Actions и pip — раз в месяц; не больше 5 открытых PR на экосистему (3 для pip). `cooldown`: новая версия предлагается не раньше чем через 3 дня (patch), 7 (minor), 14 (major) после выхода — защита от сломанных и вредоносных релизов; на security-обновления не действует. Обновления сгруппированы:
+Экосистемы: `github-actions` (`/`), `npm` (`/desktop`), `cargo` (`/desktop/src-tauri`), `pip` (`/` и `/supabase/tests`). npm и Cargo — раз в неделю по понедельникам в 06:00 по Москве, Actions и pip — раз в месяц; не больше 5 открытых PR на экосистему (3 для pip). `cooldown`: новая версия предлагается не раньше чем через 3 дня (patch), 7 (minor), 14 (major) после выхода (у Actions — 7 дней для всех) — защита от сломанных и вредоносных релизов; на security-обновления не действует. Обновления сгруппированы:
 
 * Actions: одна группа minor и patch.
 * npm: `tauri-js` (`@tauri-apps/*`, любые версии), `npm-dev`, `npm-prod` (minor и patch).

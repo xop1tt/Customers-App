@@ -490,5 +490,9 @@ def test_dependabot_waits_before_offering_fresh_releases():
     cfg = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
     for u in cfg["updates"]:
         c = u["cooldown"]
+        if u["package-ecosystem"] == "github-actions":
+            # Dependabot не поддерживает semver-*-days для Actions: только общая задержка.
+            assert set(c) == {"default-days"} and c["default-days"] >= 7
+            continue
         assert c["semver-patch-days"] >= 3 and c["semver-minor-days"] >= 7 and c["semver-major-days"] >= 14, u["package-ecosystem"]
         assert u["schedule"]["interval"] in {"weekly", "monthly"}
