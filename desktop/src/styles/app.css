@@ -917,7 +917,7 @@ button.pick-row:hover { background: var(--bg-hover); }
 
 .see-also { margin: 10px 0 2px; font-size: var(--fs-sm); line-height: 1.5; }
 
-/* Карточка задачи: следующий шаг и журнал (ADR-103). */
+/* Карточка задачи: следующий шаг и журнал (ADR-104). */
 .task-flow { gap: 8px; }
 .task-flow-kind { font-size: var(--fs-sm); font-weight: 400; }
 .task-flow-hint { font-size: var(--fs-sm); margin: 0; }

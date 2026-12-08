@@ -40,7 +40,7 @@ export function buildTimeline(sources: TimelineSource[], stageName: (id: string 
     for (const a of card.activities ?? []) {
       if (a.deleted_at) continue;
       const type = String(a.type ?? "custom");
-      // События задачи (комментарии, смены статуса, звонки; ADR-103) открывают саму задачу.
+      // События задачи (комментарии, смены статуса, звонки; ADR-104) открывают саму задачу.
       const p = (a.payload && typeof a.payload === "object" ? a.payload : {}) as { task_id?: unknown; task_event?: unknown };
       if (typeof p.task_id === "string") {
         // Задачу, скрытую правами (задачи карточки уже отобраны по видимости), в ленте не показываем вместе с её журналом.

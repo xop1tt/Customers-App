@@ -253,7 +253,7 @@ function save(ws: Ws, name: string, id: string | null, fields: Record<string, un
     if (current && current.stage_id !== merged.stage_id) addHistory(ws, current.id, current.stage_id as string, merged.stage_id as string);
   }
   if (name === "tasks" && "status" in fields) merged.completed_at = merged.status === "done" ? (current?.completed_at ?? now()) : null;
-  // История задачи, как в ядре (ADR-103): смена статуса — системное событие связанной записи с payload.task_id.
+  // История задачи, как в ядре (ADR-104): смена статуса — системное событие связанной записи с payload.task_id.
   if (name === "tasks" && current && "status" in fields && current.status !== merged.status && merged.entity_type && merged.entity_id) {
     const ru = (x: unknown) => TASK_STATUS_RU[String(x)] ?? String(x);
     table(ws, "activities").push(row(ws.info.id, {
