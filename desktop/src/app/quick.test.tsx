@@ -37,10 +37,11 @@ describe("окно Ctrl/Cmd+K", () => {
     toggleQuick();
     await screen.findByRole("dialog", { name: "Быстрый поиск" });
     fireEvent.change(input(), { target: { value: "север" } });
-    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(2));
+    // Записи разных типов приходят отдельными запросами: ждём, пока появятся все, а не первые три строки.
+    await waitFor(() => expect(options()).toContain(deal.title));
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(2);
     expect(screen.getByText("Компании")).toBeTruthy();
     expect(screen.getByText("Контакты")).toBeTruthy();
-    expect(options()).toContain(deal.title);
     const first = options()[0];
     expect(first).toContain("ООО «Северный ветер»");
     fireEvent.keyDown(input(), { key: "Enter" });

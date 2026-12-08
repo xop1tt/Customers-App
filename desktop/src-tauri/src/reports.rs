@@ -229,7 +229,140 @@ pub fn issue_url(repository: &str, title: &str, body: &str, max_body: usize) -> 
 }
 
 pub fn default_issue_url(title: &str, body: &str) -> String {
-    issue_url(REPOSITORY, title, body, 6000)
+    issue_url(REPOSITORY, title, &issue_body(body), 6000)
+}
+
+/// Текст обращения перед отправкой: секреты скрыты, а если в тексте есть отпечаток сбоя, в начало ставится
+/// невидимая метка для робота сортировки. Метка идёт первой, чтобы её не отрезало ограничение длины ссылки.
+pub fn issue_body(body: &str) -> String {
+    use once_cell::sync::Lazy;
+    static FP: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"Отпечаток сбоя: ([0-9a-f]{12})\b").unwrap());
+    let clean = redact_secrets(body);
+    match FP.captures(&clean) {
+        Some(c) => format!("<!-- {FINGERPRINT_MARKER} {} -->\n{clean}", &c[1]),
+        None => clean,
+    }
+}
+
+// ------------------------------------------------------------------ отпечаток и очистка
+
+/// Метка отпечатка в тексте обращения. По ней робот в репозитории (`.github/workflows/crash-triage.yml`)
+/// группирует одинаковые сбои. Формат менять только вместе со скриптом `.github/scripts/crash_triage.py`.
+pub const FINGERPRINT_MARKER: &str = "customers-crash:";
+
+/// Сколько верхних кадров стека входит в отпечаток: глубже начинаются кадры, которые зависят от пути вызова.
+const FINGERPRINT_FRAMES: usize = 8;
+
+/// Убирает из строки то, что меняется от запуска к запуску: адреса, числа, строки в кавычках и номера строк.
+fn normalize(line: &str) -> String {
+    use once_cell::sync::Lazy;
+    static HEX: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"0x[0-9a-fA-F]+").unwrap());
+    static QUOTED: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r#""[^"]*"|'[^']*'|`[^`]*`"#).unwrap());
+    static LINE: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r":\d+(:\d+)?\b").unwrap());
+    static NUM: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"\d+").unwrap());
+    let s = HEX.replace_all(line, "#");
+    let s = QUOTED.replace_all(&s, "…");
+    let s = LINE.replace_all(&s, "");
+    let s = NUM.replace_all(&s, "#");
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Отпечаток сбоя: 12 шестнадцатеричных знаков. Одинаковый у одной и той же неполадки на разных компьютерах
+/// и в соседних версиях: в него входят вид сбоя, тип исключения и верхние кадры стека, но не время, адреса,
+/// пути и номера строк. Личных данных в отпечатке нет, и восстановить по нему текст нельзя.
+/// `None`, если в отчёте не нашлось ни исключения, ни стека: такие отчёты не группируются.
+pub fn fingerprint(kind: &str, raw: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut parts: Vec<String> = vec![kind.to_string()];
+    let ips = raw.split_once('\n').and_then(|(h, b)| {
+        let h = serde_json::from_str::<Value>(h).ok().filter(Value::is_object)?;
+        let b = serde_json::from_str::<Value>(b).ok().filter(Value::is_object)?;
+        Some((h, b))
+    });
+    if let Some((_, body)) = ips {
+        let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        if let Some(e) = body.get("exception") {
+            parts.push(format!("{} {}", s(e, "type"), s(e, "signal")));
+        }
+        let images = body.get("usedImages").and_then(Value::as_array).cloned().unwrap_or_default();
+        let threads = body.get("threads").and_then(Value::as_array).cloned().unwrap_or_default();
+        let faulting = body
+            .get("faultingThread")
+            .and_then(Value::as_u64)
+            .map(|n| n as usize)
+            .or_else(|| threads.iter().position(|t| t.get("triggered").and_then(Value::as_bool) == Some(true)))
+            .unwrap_or(0);
+        if let Some(frames) = threads.get(faulting).and_then(|t| t.get("frames")).and_then(Value::as_array) {
+            for f in frames.iter().take(FINGERPRINT_FRAMES) {
+                let image = f
+                    .get("imageIndex")
+                    .and_then(Value::as_i64)
+                    .filter(|i| *i >= 0)
+                    .and_then(|i| images.get(i as usize))
+                    .map(|im| s(im, "name"))
+                    .unwrap_or_default();
+                // Без символа смещение внутри образа меняется от сборки к сборке: остаётся только имя образа.
+                parts.push(format!("{image} {}", normalize(&s(f, "symbol"))));
+            }
+        }
+    } else if let Some(at) = raw.lines().find_map(|l| l.strip_prefix("Где: ")) {
+        // Собственный отчёт о панике: место (файл без номера строки) и сообщение без чисел и значений.
+        let file = at.rsplit_once(':').map(|(f, _)| f).unwrap_or(at).replace('\\', "/");
+        let message = raw.lines().skip_while(|l| !l.starts_with("Где: ")).nth(1).unwrap_or_default();
+        parts.push(file);
+        parts.push(normalize(message));
+    } else {
+        // Текстовый отчёт macOS (.crash и подобные): заголовок одинаков у разных сбоев, поэтому берутся только
+        // тип исключения и кадры упавшего потока. Нет ни того, ни другого — отпечатка нет и группировать нечего.
+        let exception = raw.lines().filter_map(|l| l.trim().strip_prefix("Exception Type:")).map(normalize).next();
+        let frames: Vec<String> = raw
+            .lines()
+            .skip_while(|l| !is_crashed_thread(l))
+            .skip(1)
+            .map(str::trim)
+            .take_while(|l| !l.is_empty())
+            .take(FINGERPRINT_FRAMES)
+            .map(normalize)
+            .collect();
+        if exception.is_none() && frames.is_empty() {
+            return None;
+        }
+        parts.extend(exception);
+        parts.extend(frames);
+    }
+    let digest = Sha256::digest(parts.join("\n").as_bytes());
+    Some(hex::encode(digest)[..12].to_string())
+}
+
+/// Строка «Thread 3 Crashed:» (или «Thread 3 crashed with …») в текстовом отчёте macOS.
+fn is_crashed_thread(line: &str) -> bool {
+    let l = line.trim_start();
+    l.starts_with("Thread ") && l.to_lowercase().contains(" crashed")
+}
+
+/// Скрывает в тексте отчёта то, что похоже на секреты и личные данные: адреса почты, токены и ключи
+/// известных сервисов, значения после «password=», «token:» и подобных. Срабатывает с запасом: лучше
+/// скрыть лишнее, чем отправить ключ.
+pub fn redact_secrets(text: &str) -> String {
+    use once_cell::sync::Lazy;
+    static RULES: Lazy<Vec<(regex::Regex, &'static str)>> = Lazy::new(|| {
+        [
+            (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<почта>"),
+            (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", "$1 <скрыто>"),
+            (r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sb_(publishable|secret)_[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b", "<ключ>"),
+            (r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}", "<токен>"),
+            (r#"(?i)\b(password|passwd|pwd|пароль|token|secret|api[_-]?key|access[_-]?key|authorization)(["']?\s*[:=]\s*)["']?[^\s"',;}]+"#, "$1$2<скрыто>"),
+            (r"\+?\d[\d\s()-]{9,}\d", "<телефон>"),
+        ]
+        .into_iter()
+        .map(|(re, to)| (regex::Regex::new(re).unwrap(), to))
+        .collect()
+    });
+    let mut s = scrub(text);
+    for (re, to) in RULES.iter() {
+        s = re.replace_all(&s, *to).into_owned();
+    }
+    s
 }
 
 // ------------------------------------------------------------------ паника
@@ -360,5 +493,73 @@ mod tests {
         assert!(last.contains("https://api.example.com/x?…") && !last.contains("SECRET"));
         log.clear();
         assert!(log.recent(10).is_empty());
+    }
+
+    #[test]
+    fn fingerprint_ignores_addresses_times_and_lines() {
+        let body = |off: u64, sym: &str| {
+            format!(
+                r#"{{"exception":{{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"}},"faultingThread":0,"usedImages":[{{"name":"customers"}}],"threads":[{{"frames":[{{"imageIndex":0,"symbol":"{sym}","imageOffset":{off}}}]}}]}}"#
+            )
+        };
+        let a = format!("{{\"timestamp\":\"2026-11-06\"}}\n{}", body(10, "core::panic 0x1f2e"));
+        let b = format!("{{\"timestamp\":\"2026-12-01\"}}\n{}", body(99, "core::panic 0xaaaa"));
+        let c = format!("{{\"timestamp\":\"2026-12-01\"}}\n{}", body(99, "store::open"));
+        assert_eq!(fingerprint("Вылет", &a), fingerprint("Вылет", &b));
+        assert_ne!(fingerprint("Вылет", &a), fingerprint("Вылет", &c));
+        assert_ne!(fingerprint("Вылет", &a), fingerprint("Зависание", &a));
+        assert_eq!(fingerprint("Вылет", &a).unwrap().len(), 12);
+        assert!(fingerprint("Вылет", &a).unwrap().chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn fingerprint_of_panic_ignores_line_numbers_and_values() {
+        let p = |line: u32, v: &str, home: &str| {
+            format!("Customers 1.2.{line}, macos aarch64\n2026-12-0{}\nГде: src{home}workspace/store.rs:{line}\nindex out of bounds: len is {v} but index is 7 \"{home}\"\n\nbacktrace", line % 9)
+        };
+        assert_eq!(fingerprint("Вылет", &p(120, "3", "/")), fingerprint("Вылет", &p(131, "5", "/")));
+        assert_eq!(fingerprint("Вылет", &p(120, "3", "/")), fingerprint("Вылет", &p(120, "3", "\\")));
+        let other = "Где: src/db.rs:5\nattempt to divide by zero\n";
+        assert_ne!(fingerprint("Вылет", &p(1, "1", "/")), fingerprint("Вылет", other));
+    }
+
+    #[test]
+    fn secrets_and_contacts_are_redacted() {
+        let raw = format!(
+            "mail anna.k@example.ru, auth Bearer abcdefghijklmnop, key {}, jwt {}, {}=hunter2x, tel +7 (900) 123-45-67, url https://x.io/a?token=1",
+            ["ghp", "_", &"A".repeat(30)].concat(),
+            ["eyJ", "hbGciOiJIUzI1NiJ9.", "eyJ", "zdWIiOiIxMjM0NTY3ODkwIn0.", "c2lnbmF0dXJlc2ln"].concat(),
+            ["pass", "word"].concat()
+        );
+        let s = redact_secrets(&raw);
+        for leaked in ["anna.k", "abcdefghijklmnop", "AAAAAAAAAA", "eyJhbGci", "hunter2x", "123-45-67", "token=1"] {
+            assert!(!s.contains(leaked), "{leaked} в {s}");
+        }
+        assert!(s.contains("<почта>") && s.contains("<ключ>") && s.contains("<телефон>"));
+        assert_eq!(redact_secrets("store.rs: index 7 of 3, версия 1.2.3"), "store.rs: index 7 of 3, версия 1.2.3");
+    }
+
+    #[test]
+    fn issue_body_gets_marker_only_with_fingerprint() {
+        let b = issue_body("Customers 1.0\nОтпечаток сбоя: 0123456789ab (Вылет)\nпочта a.b@c.io");
+        assert!(b.starts_with("<!-- customers-crash: 0123456789ab -->\n"), "{b}");
+        assert!(!b.contains("a.b@c.io"));
+        assert_eq!(issue_body("Просто проблема"), "Просто проблема");
+        assert!(!issue_body("Отпечаток сбоя: XYZ").contains("customers-crash"));
+    }
+
+    #[test]
+    fn fingerprint_of_legacy_text_report_uses_exception_and_crashed_thread() {
+        let report = |exc: &str, frame: &str| {
+            format!("Process: Customers [{}]\nPath: /Applications/Customers.app\nVersion: 1.2.3\n\nException Type: {exc}\n\nThread 0:\n0 libsystem 0x1 idle + 4\n\nThread 2 Crashed:\n0   customers   0x000000010 {frame} + 16\n1   customers   0x000000020 main + 8\n\nThread 3:\n0 x 0x1 y\n", exc.len())
+        };
+        let a = report("EXC_BAD_ACCESS (SIGSEGV)", "store::open");
+        let b = report("EXC_BAD_ACCESS (SIGSEGV)", "store::open").replace("0x000000010", "0x000000777");
+        let c = report("EXC_BAD_ACCESS (SIGSEGV)", "db::migrate");
+        let d = report("EXC_CRASH (SIGABRT)", "store::open");
+        assert_eq!(fingerprint("Вылет", &a), fingerprint("Вылет", &b));
+        assert_ne!(fingerprint("Вылет", &a), fingerprint("Вылет", &c));
+        assert_ne!(fingerprint("Вылет", &a), fingerprint("Вылет", &d));
+        assert_eq!(fingerprint("Вылет", "Process: Customers\nVersion: 1.2.3\nбез стека"), None, "без сигнатуры сбоя нет отпечатка");
     }
 }

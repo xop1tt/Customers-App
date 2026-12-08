@@ -7,6 +7,8 @@ export const WELCOME_STEPS = [
   { id: "pipeline", title: "Как вы продаёте", optional: true },
   { id: "clients", title: "Добавьте клиентов", optional: true },
   { id: "comms", title: "Звонки и письма", optional: true },
+  // Отправка отчётов о сбоях разработчику (ADR-107): явный выбор, от отправки можно отказаться.
+  { id: "diagnostics", title: "Помощь в исправлении ошибок", optional: true },
 ] as const;
 
 export type WelcomeStepId = (typeof WELCOME_STEPS)[number]["id"];

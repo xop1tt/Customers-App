@@ -3,7 +3,7 @@ import { SeeAlso } from "./SeeAlso";
 import { api } from "../../api";
 import type { CrashReport, PathsInfo, ReleaseSummary } from "../../api/types";
 import { dateOnly, bytes, fullRu } from "../../lib/format";
-import { Button, EmptyState, Field, Group, Notice, Select, SettingRow, Spinner, Switch, Tag, TextArea, TextInput } from "../../ui/kit";
+import { Button, EmptyState, Field, Group, Notice, Segmented, Select, SettingRow, Spinner, Switch, Tag, TextArea, TextInput } from "../../ui/kit";
 import { Dialog, confirmDialog } from "../../ui/overlay";
 import { attempt, patchDevice, useStore } from "../../state/store";
 import { copyToClipboard, openLink } from "../../state/actions";
@@ -15,6 +15,7 @@ export function ReportsSection() {
   const [crashes, setCrashes] = useState<CrashReport[]>([]);
   const [dialog, setDialog] = useState<{ title: string; text: string } | null>(null);
   const [report, setReport] = useState(false);
+  const [about, setAbout] = useState(false);
   const load = useCallback(() => {
     void api.pathsInfo().then(setPaths).catch(() => {});
     void api.errorLog(100).then(setLines).catch(() => {});
@@ -28,7 +29,10 @@ export function ReportsSection() {
   return (
     <>
       <Group title="Диагностика" sub="diagnostics" note="Отчёты не отправляются автоматически. Вы сами решаете, что отправить, и видите текст заранее. Пароли и ключи в отчёты не попадают.">
-        <SettingRow title="Предлагать отчёт после сбоя"><Switch checked={d.reportsOfferAfterCrash} onChange={(v) => void patchDevice({ reportsOfferAfterCrash: v })} /></SettingRow>
+        <SettingRow title="Отправка разработчику" hint={d.reportsOfferAfterCrash ? "После сбоя приложение покажет отчёт и предложит открыть обращение на GitHub." : "Отчёты остаются на этом компьютере, приложение о них не спрашивает."}>
+          <Segmented small value={d.reportsOfferAfterCrash ? "ask" : "off"} onChange={(v) => void patchDevice({ reportsOfferAfterCrash: v === "ask" })} options={SHARING_OPTIONS} />
+        </SettingRow>
+        <SettingRow title="Что попадает в отчёт" hint="Версия, система, вид сбоя, стек вызовов и отпечаток сбоя."><Button variant="ghost" onClick={() => setAbout(true)}>Подробнее</Button></SettingRow>
         <SettingRow title="Записывать ошибки в журнал" hint="Журнал хранится только на этом компьютере."><Switch checked={d.reportsLogErrors} onChange={(v) => void patchDevice({ reportsLogErrors: v })} /></SettingRow>
         <SettingRow title="Прикладывать журнал к обращению"><Switch checked={d.reportsIncludeLog} onChange={(v) => void patchDevice({ reportsIncludeLog: v })} /></SettingRow>
         <SettingRow title="Сообщить о проблеме" hint="Откроется страница обращения с описанием, которое можно отредактировать."><Button icon="report" onClick={() => setReport(true)}>Сообщить…</Button></SettingRow>
@@ -48,7 +52,29 @@ export function ReportsSection() {
       </Group>
       {dialog && <TextDialog title={dialog.title} text={dialog.text} onClose={() => setDialog(null)} />}
       {report && <ReportDialog onClose={() => setReport(false)} />}
+      {about && <Dialog title="Что попадает в отчёт" onClose={() => setAbout(false)} width={520} footer={<Button onClick={() => setAbout(false)}>Понятно</Button>}><SharingDetails /></Dialog>}
     </>
+  );
+}
+
+/** Варианты отправки отчётов разработчику: общие для настроек и мастера первого запуска. */
+export const SHARING_OPTIONS = [
+  { value: "ask" as const, label: "Спрашивать после сбоя" },
+  { value: "off" as const, label: "Не отправлять" },
+];
+
+/** Что, куда и зачем отправляется (ADR-107). */
+export function SharingDetails() {
+  const rows: [string, string][] = [
+    ["Что", "Версия приложения, система, вид сбоя, стек вызовов и отпечаток сбоя: короткий код, одинаковый у одинаковых сбоев. По желанию — последние записи журнала ошибок."],
+    ["Чего нет", "Данных клиентов и сделок, имени, путей к папкам, почты, телефонов, паролей и ключей: приложение вычищает их перед показом."],
+    ["Куда", "В обращения (Issues) на GitHub. Вы видите текст заранее, можете его изменить и отправляете со своей учётной записи. Своего сервера у приложения нет."],
+    ["Зачем", "Одинаковые сбои от разных людей собираются вместе, и при трёх одинаковых разработчик получает задачу на исправление."],
+  ];
+  return (
+    <dl className="col" style={{ gap: 10, margin: 0 }}>
+      {rows.map(([k, v]) => <div key={k} className="col" style={{ gap: 2 }}><dt><strong>{k}</strong></dt><dd className="muted" style={{ margin: 0 }}>{v}</dd></div>)}
+    </dl>
   );
 }
 
