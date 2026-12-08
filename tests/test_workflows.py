@@ -155,6 +155,10 @@ def dep(name, kind, dev=False, eco=None):
         ([dep("vite", "minor", dev=True)], "npm_and_yarn", True),
         ([dep("tauri", "minor", eco="cargo")], "cargo", False),
         ([dep("rusqlite", "minor", eco="cargo")], "cargo", False),
+        ([dep("tokio-rustls", "minor", eco="cargo")], "cargo", False),   # TLS — вручную
+        ([dep("rustls", "patch", eco="cargo")], "cargo", False),
+        ([dep("hyper-rustls", "minor", eco="cargo")], "cargo", False),   # любой *-rustls
+        ([dep("rustls-pki-types", "patch", eco="cargo")], "cargo", False),
         ([dep("actions/checkout", "major")], "github_actions", False),  # major — всегда вручную
         ([dep("serde", "major", eco="cargo")], "cargo", False),
         ([dep("tauri", "patch", eco="cargo")], "cargo", False),     # Tauri никогда автоматически
@@ -451,16 +455,13 @@ def test_e2e_live_run_is_weekly():
     assert cron.split()[4] != "*", "проверки с настоящей сетью раз в неделю, а не каждую ночь"
 
 
-def test_codeql_skips_unchanged_languages_but_always_reports():
+def test_codeql_analyzes_every_language_on_every_pr():
+    # Правило «Code scanning» в ruleset main ждёт результатов CodeQL для коммита: пропуск языка блокирует слияние.
     wf = load("codeql.yml")
     assert "paths" not in (wf[True]["pull_request"] or {}) and "paths-ignore" not in (wf[True]["pull_request"] or {})
-    steps = wf["jobs"]["analyze"]["steps"]
-    changes = next(s for s in steps if s.get("id") == "changes")
-    for lang in ("actions", "python", "javascript-typescript", "rust"):
-        assert f"{lang})" in changes["run"], lang
-    for s in steps:
+    for s in wf["jobs"]["analyze"]["steps"]:
         if "codeql-action" in s.get("uses", ""):
-            assert s["if"] == "steps.changes.outputs.relevant == 'true'"
+            assert "if" not in s, "анализ не пропускается"
 
 
 def test_secret_scan_covers_pr_commits_and_full_history():
@@ -476,6 +477,8 @@ def test_secret_scan_covers_pr_commits_and_full_history():
     assert "go install \"github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}\"" in text
     assert "--all" in text and "$BASE..$HEAD" in text and "--redact" in text and "--exit-code 1" in text
     assert "secrets." not in text
+    # исключения в PR — из базовой ветки, иначе PR мог бы разрешить себе утёкший секрет
+    assert 'git show "$BASE:.gitleaks.toml"' in text and "--config .gitleaks.toml" not in text
     uses = [s["uses"] for s in job["steps"] if "uses" in s]
     assert all(u.startswith("actions/") for u in uses), "сторонних actions нет"
 

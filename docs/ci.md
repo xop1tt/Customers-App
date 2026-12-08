@@ -9,8 +9,8 @@
 | `desktop.yml` | PR в любую ветку, push в `main` по путям `desktop/**` (кроме `*.md`) | Интерфейс (типы, тесты, release-check, сборка) — при любом изменении в `desktop/`. Только если менялось ядро (`desktop/src-tauri/**`, `supabase/migrations/**`, сам workflow): Rust на Ubuntu, macOS и Windows (`cargo test --locked`, на Ubuntu ещё `cargo fmt --check`, `cargo clippy -D warnings`, `cargo deny` и проверка актуальности `Cargo.lock`) и, параллельно, сборка macOS (universal .app) и Windows (exe). Итог: проверка **Desktop gate**. |
 | `cloud.yml` | то же для `supabase/**` и облачного модуля | Миграции, функции и клиент на одноразовом стенде. Итог: **Cloud gate**. |
 | `tests.yml` | каждый PR и push в `main` | Проверки репозитория на Python (workflow, release-check, иконки, миграции, гигиена). Проверка называется `test`. |
-| `codeql.yml` | каждый PR, push в `main`, раз в неделю | Статический анализ: actions, python, javascript-typescript, rust. В PR анализируются только языки с изменёнными файлами, остальные задачи сразу успешны (проверки `Analyze (…)` всегда получают статус). |
-| `secret-scan.yml` | каждый PR, push в `main`, раз в неделю, вручную | gitleaks: в PR — все коммиты PR, в `main` и по расписанию — вся история всех веток. Значения в журнале скрыты. Исключения только для тестовых заглушек (`.gitleaks.toml`). Проверка **Secret scan**. |
+| `codeql.yml` | каждый PR, push в `main`, раз в неделю | Статический анализ: actions, python, javascript-typescript, rust. Все языки в каждом PR: правило «Code scanning» в защите `main` ждёт результата CodeQL для каждого коммита, пропуск языка блокирует слияние. |
+| `secret-scan.yml` | каждый PR, push в `main`, раз в неделю, вручную | gitleaks: в PR — все коммиты PR, в `main` и по расписанию — вся история всех веток. Значения в журнале скрыты. Исключения только для тестовых заглушек (`.gitleaks.toml`); в PR действуют исключения из `main`, чтобы PR не мог разрешить себе утёкший секрет. Проверка **Secret scan**. |
 | `dependency-review.yml` | каждый PR | Блокирует PR с новой зависимостью с известной уязвимостью (high и выше). Проверка называется `review`. |
 | `dependabot-automerge.yml` | PR от Dependabot | Включает автослияние по политике ниже. Сам ничего не сливает. |
 | `e2e.yml` | PR с изменениями собранного приложения в `desktop/**` (документация, `*.test.ts(x)` и снимки не в счёт), push в `main`, по понедельникам 03:23 UTC, вручную (галочка `live`) | Приёмочные сценарии на настоящем приложении (Tauri, признак `e2e`) на macOS и Windows, сверка с эталонами; в еженедельном прогоне ещё настоящая сеть (сценарии, зависящие от подменённого сервера, там пропускаются). Итог: **E2E gate** (необязательная, пока не стабилизируется). docs/E2E.md. |
@@ -47,7 +47,7 @@ Major-обновления вне групп приходят отдельным
 
 * любые major;
 * Tauri (`tauri`, `tauri-*`, `wry`, `tao`, `@tauri-apps/*`), Rust-инструментарий;
-* база данных и криптография (`rusqlite`, `libsqlite3-sys`, `sha2`, `hmac`, `pbkdf2`, `rand`, `ring`, `rustls`, `webpki`, `openssl`, `aes`, `argon2`, `chacha20`);
+* база данных, криптография и TLS (`rusqlite`, `libsqlite3-sys`, `sha2`, `hmac`, `pbkdf2`, `rand`, `ring`, `rustls*`, `*-rustls` (`tokio-rustls`, `hyper-rustls`), `webpki`, `openssl`, `native-tls`, `aes`, `argon2`, `chacha20`);
 * всё, что не удалось классифицировать.
 
 Если после нового коммита PR перестал подходить, ранее включённое автослияние снимается. Слияние происходит только после зелёных обязательных проверок; security-обновления проходят те же проверки. Релиз автослиянием не публикуется: `release.yml` запускается только вручную или тегом.
