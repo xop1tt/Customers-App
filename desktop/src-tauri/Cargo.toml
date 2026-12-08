@@ -3,7 +3,7 @@ name = "customers"
 version = "1.1.0"
 description = "Customers — CRM со встроенным поиском клиентов"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 publish = false
 license-file = "../../LICENSE"
 
