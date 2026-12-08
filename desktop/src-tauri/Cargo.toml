@@ -21,11 +21,11 @@ path = "src/main.rs"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(e2e)"] }
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
-tauri-plugin-dialog = "2.8"
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
 tauri-plugin-deep-link = "2.6"
 tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
@@ -52,7 +52,7 @@ base64 = "0.23"
 hex = "0.4"
 rand = "0.10"
 regex = "1"
-fancy-regex = "0.20"
+fancy-regex = "0.21"
 once_cell = "1"
 url = "2"
 percent-encoding = "2"
