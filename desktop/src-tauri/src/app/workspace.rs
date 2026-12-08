@@ -864,7 +864,11 @@ impl Core {
         let catalog = sync::select(&cloud, "permissions?select=key,description&order=key").await.map_err(cloud_err)?;
         // Видимость записей роли в этом Workspace (ADR-096). Нет строки — видимость ещё не выбиралась: `scope: null`,
         // интерфейс покажет умолчание по роли (lib/roleScope.ts), а владелец или администратор его сохранит.
-        let scopes = sync::select(&cloud, &format!("role_scopes?workspace_id=eq.{}&select=role_id,scope", active.id)).await.unwrap_or(Value::Null);
+        // Чтение не удалось (сеть, старый сервер без отделов) — `scopesLoaded: false`: интерфейс не должен принимать
+        // роли за невыбранные и записывать умолчания поверх сохранённой видимости.
+        let scopes_read = sync::select(&cloud, &format!("role_scopes?workspace_id=eq.{}&select=role_id,scope", active.id)).await;
+        let scopes_loaded = scopes_read.is_ok();
+        let scopes = scopes_read.unwrap_or(Value::Null);
         let scope_of = |id: &Value| -> Value {
             scopes.as_array().and_then(|a| a.iter().find(|s| &s["role_id"] == id)).and_then(|s| s["scope"].as_str()).map_or(Value::Null, |v| json!(v))
         };
@@ -883,7 +887,7 @@ impl Core {
         }
         let mut list: Vec<Value> = by_key.into_values().collect();
         list.sort_by_key(|r| std::cmp::Reverse(r["rank"].as_i64().unwrap_or(0)));
-        Ok(json!({"roles": list, "catalog": catalog}))
+        Ok(json!({"roles": list, "catalog": catalog, "scopesLoaded": scopes_loaded}))
     }
 
     pub async fn ws_save_role(self: &Arc<Self>, key: &str, name: &str, rank: i64, permissions: Vec<String>) -> CmdResult<Value> {

@@ -492,7 +492,8 @@ export type RecordScope = "all" | "department" | "own";
 export interface WsRole { key: string; name: string; rank: number; system: boolean; permissions: string[]; scope?: RecordScope | null }
 /** Отдел Workspace (ADR-096): дерево по `parent_id`, руководитель — `head_id`. */
 export interface Department { id: string; name: string; parent_id: string | null; head_id: string | null; position: number }
-export interface WsRoles { roles: WsRole[]; catalog: { key: string; description: string }[] }
+/** `scopesLoaded: false` — видимость ролей прочитать не удалось: умолчания не записываются поверх сохранённых. */
+export interface WsRoles { roles: WsRole[]; catalog: { key: string; description: string }[]; scopesLoaded?: boolean }
 
 export interface WsState {
   isCloud: boolean;

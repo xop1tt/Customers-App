@@ -132,7 +132,8 @@ pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
         can_update,
         sleeper: real_sleeper(),
         // Поиск лидов при открытии программы: через несколько секунд, чтобы сначала открылось окно и база.
-        startup_search: Some(std::time::Duration::from_secs(8)),
+        // Приёмочные сценарии (cfg e2e) сами запускают поиск и сверяют лиды с эталоном — фоновый поиск им мешает.
+        startup_search: if cfg!(e2e) { None } else { Some(std::time::Duration::from_secs(8)) },
     }))
 }
 

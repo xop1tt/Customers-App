@@ -36,6 +36,9 @@ interface CustomRole { key: string; name: string; rank: number; permissions: str
 const customRoles = new Map<string, CustomRole[]>();
 /** Видимость записей роли в Workspace (ADR-096): «ws:key» → scope. */
 const roleScopes = new Map<string, "all" | "department" | "own">();
+/** Демо: имитировать сбой чтения видимости ролей (тесты). */
+let failScopeRead = false;
+export const setWsMockScopeReadFails = (on: boolean) => { failScopeRead = on; };
 
 interface Ws { info: WorkspaceInfo; members: WsMember[]; tables: Map<string, Row[]>; prefs: Map<string, { position: number; hidden: boolean }>; conflicts: WsConflict[] }
 
@@ -137,6 +140,7 @@ export function resetWsMock() {
   incoming.length = 0;
   auditLog.clear();
   roleScopes.clear();
+  failScopeRead = false;
   lastMerge = null;
   active = null;
   imports.length = 0;
@@ -560,8 +564,8 @@ export async function wsCall(cmd: string, args: Record<string, unknown>, leads: 
       if (!TEAM) return { roles: [], catalog: [] };
       const sys = Object.keys(ROLE_PERMS).map((key) => ({ key, name: ROLE_NAME[key], rank: RANK[key], system: true, permissions: ROLE_PERMS[key] }));
       const own = (customRoles.get(ws.info.id) ?? []).map((r) => ({ ...r, system: false }));
-      const withScope = [...sys, ...own].map((r) => ({ ...r, scope: roleScopes.get(`${ws.info.id}:${r.key}`) ?? null }));
-      return { roles: withScope.sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)), catalog: ALL_PERMS.map((key) => ({ key, description: PERM_TEXT[key] })) };
+      const withScope = [...sys, ...own].map((r) => ({ ...r, scope: failScopeRead ? null : roleScopes.get(`${ws.info.id}:${r.key}`) ?? null }));
+      return { roles: withScope.sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)), catalog: ALL_PERMS.map((key) => ({ key, description: PERM_TEXT[key] })), scopesLoaded: !failScopeRead };
     }
     case "ws_save_role": {
       if (!TEAM) return remoteOnly();

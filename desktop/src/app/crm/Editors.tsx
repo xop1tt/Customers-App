@@ -138,6 +138,7 @@ export function RolesEditor({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!data || seeded.current) return;
     seeded.current = true;
+    if (data.scopesLoaded === false) return; // не знаем, что сохранено — ничего не перезаписываем
     const todo = missingDefaults(data.roles, myRole, myRank);
     if (!todo.length) return;
     void (async () => {

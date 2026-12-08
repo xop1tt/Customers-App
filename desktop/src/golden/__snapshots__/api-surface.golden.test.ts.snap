@@ -23,6 +23,7 @@ exports[`золотой слепок API > api/wsMock.ts 1`] = `
   "resetWsMock": "function/0",
   "setMockOffline": "function/1",
   "setWsMockRole": "function/1",
+  "setWsMockScopeReadFails": "function/1",
   "wsCall": "function/3",
 }
 `;

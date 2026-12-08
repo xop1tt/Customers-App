@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
-import { resetWsMock, setWsMockRole } from "../../api/wsMock";
+import { resetWsMock, setWsMockRole, setWsMockScopeReadFails } from "../../api/wsMock";
 import { setState } from "../../state/store";
 import { RolesEditor } from "./Editors";
 
@@ -35,6 +35,21 @@ describe("видимость записей роли", () => {
       expect(scopes).toMatchObject({ admin: "all", manager: "department", employee: "own", viewer: "department" });
     });
     expect(await screen.findByRole("button", { name: /Какие записи видит роль «Менеджер»/ })).toHaveTextContent("Свой отдел и подотделы");
+  });
+
+  it("если видимость ролей прочитать не удалось, умолчания не записываются поверх сохранённой", async () => {
+    setWsMockRole("owner");
+    setState({ ws: await api.wsState() });
+    await api.wsSetRoleScope("employee", "all");
+    setWsMockScopeReadFails(true);
+    const spy = vi.spyOn(api, "wsSetRoleScope");
+    render(<RolesEditor onClose={() => undefined} />);
+    await screen.findByRole("button", { name: /Какие записи видит роль «Сотрудник»/ });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    setWsMockScopeReadFails(false);
+    expect((await api.wsRoles()).roles.find((r) => r.key === "employee")?.scope).toBe("all");
   });
 
   it("менеджер с правом на роли видимость не меняет и умолчания не сохраняет", async () => {
