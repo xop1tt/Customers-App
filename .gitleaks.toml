@@ -1,0 +1,17 @@
+# Настройки gitleaks (workflow secret-scan.yml). Стандартные правила плюс исключения ТОЛЬКО для тестовых заглушек.
+# Настоящий секрет сюда не добавлять: его нужно отозвать и заменить, а не прятать. Каждое исключение объяснено.
+title = "Customers"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Тестовые значения: локальный стенд Supabase и заглушки в тестах"
+regexes = [
+  # Ключи-заглушки в тестах release-check (проверка, что ключи сервера не попадают в клиент).
+  '''sb_(secret|publishable)_abcdefgh123''',
+  # Секреты одноразового локального стенда supabase/tests/stack (не используются нигде, кроме CI).
+  '''local-test-[a-z0-9-]+''',
+  # Пароли служебных ролей локального Postgres стенда.
+  '''postgres(ql)?://(postgres|authenticator|supabase_auth_admin):(postgres|authenticator|auth_admin)@''',
+]

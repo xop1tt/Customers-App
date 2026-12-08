@@ -6,13 +6,14 @@
 
 | Файл | Когда запускается | Что делает |
 | --- | --- | --- |
-| `desktop.yml` | PR в любую ветку, push в `main` по путям `desktop/**` | Интерфейс (типы, тесты, release-check, сборка); Rust на Ubuntu, macOS и Windows (`cargo test --locked`, на Ubuntu ещё `cargo fmt --check`, `cargo clippy -D warnings` и проверка актуальности `Cargo.lock`); сборка macOS (universal .app) и Windows (exe). Итог: проверка **Desktop gate**. |
+| `desktop.yml` | PR в любую ветку, push в `main` по путям `desktop/**` (кроме `*.md`) | Интерфейс (типы, тесты, release-check, сборка) — при любом изменении в `desktop/`. Только если менялось ядро (`desktop/src-tauri/**`, `supabase/migrations/**`, сам workflow): Rust на Ubuntu, macOS и Windows (`cargo test --locked`, на Ubuntu ещё `cargo fmt --check`, `cargo clippy -D warnings`, `cargo deny` и проверка актуальности `Cargo.lock`) и, параллельно, сборка macOS (universal .app) и Windows (exe). Итог: проверка **Desktop gate**. |
 | `cloud.yml` | то же для `supabase/**` и облачного модуля | Миграции, функции и клиент на одноразовом стенде. Итог: **Cloud gate**. |
 | `tests.yml` | каждый PR и push в `main` | Проверки репозитория на Python (workflow, release-check, иконки, миграции, гигиена). Проверка называется `test`. |
-| `codeql.yml` | каждый PR, push в `main`, раз в неделю | Статический анализ: actions, python, javascript-typescript, rust. |
+| `codeql.yml` | каждый PR, push в `main`, раз в неделю | Статический анализ: actions, python, javascript-typescript, rust. В PR анализируются только языки с изменёнными файлами, остальные задачи сразу успешны (проверки `Analyze (…)` всегда получают статус). |
+| `secret-scan.yml` | каждый PR, push в `main`, раз в неделю, вручную | gitleaks: в PR — все коммиты PR, в `main` и по расписанию — вся история всех веток. Значения в журнале скрыты. Исключения только для тестовых заглушек (`.gitleaks.toml`). Проверка **Secret scan**. |
 | `dependency-review.yml` | каждый PR | Блокирует PR с новой зависимостью с известной уязвимостью (high и выше). Проверка называется `review`. |
 | `dependabot-automerge.yml` | PR от Dependabot | Включает автослияние по политике ниже. Сам ничего не сливает. |
-| `e2e.yml` | PR с изменениями в `desktop/**`, push в `main`, ночью 03:23 UTC, вручную (галочка `live`) | Приёмочные сценарии на настоящем приложении (Tauri, признак `e2e`) на macOS и Windows, сверка с эталонами; в ночном прогоне ещё настоящая сеть. Итог: **E2E gate** (необязательная, пока не стабилизируется). docs/E2E.md. |
+| `e2e.yml` | PR с изменениями собранного приложения в `desktop/**` (документация, `*.test.ts(x)` и снимки не в счёт), push в `main`, по понедельникам 03:23 UTC, вручную (галочка `live`) | Приёмочные сценарии на настоящем приложении (Tauri, признак `e2e`) на macOS и Windows, сверка с эталонами; в еженедельном прогоне ещё настоящая сеть (сценарии, зависящие от подменённого сервера, там пропускаются). Итог: **E2E gate** (необязательная, пока не стабилизируется). docs/E2E.md. |
 | `release.yml` | вручную или по тегу `v*` (кроме `v*-*`) | Единственный workflow, который публикует Stable-релиз; задача `publish` ждёт подтверждения в окружении `production`. PR и Dependabot его не запускают. |
 | `wiki.yml` | push в `main` по путям `wiki/**` | Публикация wiki. |
 | `maintenance.yml` | каждый день 03:41 UTC, вручную | Очистка облачной базы через Edge Function `maintenance` (docs/MAINTENANCE.md). Нужны переменная `SUPABASE_URL` и секрет `CRON_SECRET`; без них пропускается. |
@@ -25,7 +26,7 @@
 
 ## Dependabot
 
-Экосистемы: `github-actions` (`/`), `npm` (`/desktop`), `cargo` (`/desktop/src-tauri`), `pip` (`/` и `/supabase/tests`). Проверка раз в неделю по понедельникам в 06:00 по Москве, не больше 5 открытых PR на экосистему (3 для pip). Обновления сгруппированы:
+Экосистемы: `github-actions` (`/`), `npm` (`/desktop`), `cargo` (`/desktop/src-tauri`), `pip` (`/` и `/supabase/tests`). npm и Cargo — раз в неделю по понедельникам в 06:00 по Москве, Actions и pip — раз в месяц; не больше 5 открытых PR на экосистему (3 для pip). `cooldown`: новая версия предлагается не раньше чем через 3 дня (patch), 7 (minor), 14 (major) после выхода (у Actions — 7 дней для всех) — защита от сломанных и вредоносных релизов; на security-обновления не действует. Обновления сгруппированы:
 
 * Actions: одна группа minor и patch.
 * npm: `tauri-js` (`@tauri-apps/*`, любые версии), `npm-dev`, `npm-prod` (minor и patch).
@@ -40,14 +41,13 @@ Major-обновления вне групп приходят отдельным
 
 Автослияние включается, только если одновременно: PR создан `dependabot[bot]` из этого же репозитория, не черновик, все обновляемые зависимости проходят политику, и в `main` настроены обязательные проверки (иначе GitHub слил бы PR сразу).
 
-Разрешено: patch любых зависимостей; minor для GitHub Actions и dev-зависимостей.
+Разрешено: patch и minor любых зависимостей (production и dev, все экосистемы). Совместимость по semver обещана, а поломки ловят обязательные проверки.
 
 Только вручную:
 
 * любые major;
 * Tauri (`tauri`, `tauri-*`, `wry`, `tao`, `@tauri-apps/*`), Rust-инструментарий;
 * база данных и криптография (`rusqlite`, `libsqlite3-sys`, `sha2`, `hmac`, `pbkdf2`, `rand`, `ring`, `rustls`, `webpki`, `openssl`, `aes`, `argon2`, `chacha20`);
-* minor production-зависимостей, а также `typescript`, `vite`, `@vitejs/*`;
 * всё, что не удалось классифицировать.
 
 Если после нового коммита PR перестал подходить, ранее включённое автослияние снимается. Слияние происходит только после зелёных обязательных проверок; security-обновления проходят те же проверки. Релиз автослиянием не публикуется: `release.yml` запускается только вручную или тегом.
@@ -60,8 +60,8 @@ Major-обновления вне групп приходят отдельным
 2. **Rules → Rulesets → New branch ruleset** (или Branches → Add branch protection rule) для `main`, Enforcement *Active*:
    * *Restrict deletions* и *Block force pushes*;
    * *Require a pull request before merging* (запрет прямого push);
-   * *Require status checks to pass* и *Require branches to be up to date before merging*, обязательные проверки:
-     `Desktop gate`, `Cloud gate`, `test`, `review`, `Analyze (actions)`, `Analyze (python)`, `Analyze (javascript-typescript)`, `Analyze (rust)`;
+   * *Require status checks to pass* (без *Require branches to be up to date*: иначе каждый следующий PR Dependabot ждёт ручного «Update branch» и автослияние встаёт; push в `main` всё равно перепроверяет итог), обязательные проверки:
+     `Desktop gate`, `Cloud gate`, `test`, `review`, `Secret scan`, `Analyze (actions)`, `Analyze (python)`, `Analyze (javascript-typescript)`, `Analyze (rust)`;
    * *Require conversation resolution before merging*;
    * не добавлять ботов и Dependabot в *Bypass list*, а в классической защите включить *Do not allow bypassing the above settings*.
    Merge при конфликтах и при красных проверках GitHub блокирует сам, как только включены обязательные проверки.
