@@ -917,6 +917,9 @@ export const EN: Record<string, string> = {
   "Не больше 120 знаков": "At most 120 characters",
   "Такой отдел уже есть: сотрудники будут объединены в него.": "This department already exists: the employees will be merged into it.",
   "Обсудить": "Discuss",
+  "Письмо открыто в почте. Когда отправите его, отметьте задачу «Готово».": "The email is open in your mail app. Once you send it, mark the task Done.",
+  "Закройте задачу или отправьте письмо по итогам разговора: при отправке через почтовый сервер задача закроется сама.": "Close the task or send a follow-up email: when sent through the mail server, the task closes by itself.",
+  "Письмо по шаблону; при отправке через почтовый сервер задача выполнится сама.": "Email from a template; when sent through the mail server, the task completes by itself.",
   "Отправить в чат": "Send to chat",
   "Личные и групповые": "Direct and group",
   "Комментарий к карточке": "Comment on the card",
@@ -937,8 +940,6 @@ export const EN: Record<string, string> = {
   "В связанной карточке нет телефона.": "The linked card has no phone.",
   "Позвоните и отметьте итог: при недозвоне задача сама перенесётся на следующую попытку.": "Call and mark the result: if nobody answers, the task moves to the next attempt by itself.",
   "Перезвоните позже.": "Call back later.",
-  "Закройте задачу или отправьте письмо по итогам разговора — задача закроется после отправки.": "Close the task or send a follow-up email: the task closes once it is sent.",
-  "Письмо по шаблону; после отправки задача выполнится сама.": "Email from a template; the task completes itself once it is sent.",
   "В связанной карточке нет почты: адрес можно ввести вручную.": "The linked card has no email: you can type the address.",
   "Комментарии и история ведутся у задач, привязанных к клиенту, заявке или сделке. Эта задача ни к чему не привязана.": "Comments and history are kept for tasks linked to a client, request or deal. This task is not linked to anything.",
   "Здесь будут комментарии, смены статуса и итоги звонков.": "Comments, status changes and call results will appear here.",
@@ -1691,6 +1692,7 @@ export const EN: Record<string, string> = {
 
 /** Дополнительные шаблоны на регулярных выражениях (числа, склонения). */
 export const PATTERNS: Array<[RegExp, string]> = [
+  [/^Отправлено в (\d+) из (\d+)\. Остальные остались выбранными — повторите\.$/, "Sent to $1 of $2. The rest are still selected: try again."],
   [/^Карточка отправлена в чаты: (\d+)$/, "Card sent to chats: $1"],
   [/^Недозвон ×(\d+)$/, "No answer ×$1"],
   [/^Недозвон \(попытка (\d+)\)$/, "No answer (attempt $1)"],

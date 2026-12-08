@@ -63,6 +63,12 @@ export function DiscussDialog({ type, id, title, onClose }: { type: ChatCardType
       onClose();
       if (sent.length === 1) openChat(sent[0]!);
       else toast(`Карточка отправлена в чаты: ${sent.length}`, "success");
+      return;
+    }
+    // Часть чатов уже получила карточку: убираем их из выбора, чтобы повтор не отправил её дважды.
+    if (sent.length) {
+      setTargets((cur) => cur.slice(sent.length));
+      toast(`Отправлено в ${sent.length} из ${targets.length}. Остальные остались выбранными — повторите.`, "error");
     }
   };
   const create = async () => {

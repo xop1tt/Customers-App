@@ -65,10 +65,15 @@ describe("lib/taskFlow", () => {
   });
 
   it("в ленте клиента событие задачи открывает задачу", () => {
-    const card = { record: rec({ id: "d1" }), activities: [{ ...call("no_answer", "2026-12-01T11:00:00Z"), summary: "Недозвон" }], conflicts: [] };
+    const card = { record: rec({ id: "d1" }), tasks: [rec({ id: "t1", title: "Позвонить" })], activities: [{ ...call("no_answer", "2026-12-01T11:00:00Z"), summary: "Недозвон" }], conflicts: [] };
     const it = buildTimeline([{ card, source: null, table: "deals" }], () => "").find((x) => x.key.startsWith("activity:"))!;
     expect(it.open).toEqual({ table: "tasks", id: "t1" });
     expect(it.label).toBe("Задача: звонок");
+  });
+
+  it("журнал задачи, скрытой правами, в ленте клиента не показывается", () => {
+    const card = { record: rec({ id: "d1" }), tasks: [], activities: [{ ...call("no_answer", "2026-12-01T11:00:00Z"), summary: "Недозвон" }], conflicts: [] };
+    expect(buildTimeline([{ card, source: null, table: "deals" }], () => "").some((x) => x.key.startsWith("activity:"))).toBe(false);
   });
 });
 
@@ -125,6 +130,31 @@ describe("карточка задачи", () => {
     await waitFor(() => expect(within(step()).getByText("Дозвонились")).toBeInTheDocument());
     fireEvent.click(within(step()).getByRole("button", { name: "Готово" }));
     await waitFor(async () => expect((await api.wsCard("tasks", t.id)).record.status).toBe("done"));
+  });
+
+  it("задача по заявке: звонить можно на телефон самой заявки", async () => {
+    const lead = await api.wsSave("crm_leads", null, { title: "Заявка с сайта", status: "new", phones: ["+79990001122"] });
+    const t = await api.wsSave("tasks", null, { title: "Позвонить по заявке", status: "todo", priority: "normal", entity_type: "crm_lead", entity_id: lead.id });
+    openRecord("tasks", t.id);
+    card();
+    const step = () => screen.getByRole("region", { name: "Следующий шаг" });
+    await waitFor(() => expect(within(step()).getByRole("button", { name: "Позвонить" })).not.toBeDisabled());
+  });
+
+  it("письмо, только открытое в почтовой программе, задачу не закрывает", async () => {
+    vi.spyOn(api, "openInMailApp").mockResolvedValue(null as never);
+    const deal = (await api.wsList("deals", {})).items[0]!;
+    const t = await api.wsSave("tasks", null, { title: "Отправить письмо", status: "todo", priority: "normal", entity_type: "deal", entity_id: deal.id });
+    openRecord("tasks", t.id);
+    card();
+    const step = () => screen.getByRole("region", { name: "Следующий шаг" });
+    await waitFor(() => expect(within(step()).getByRole("button", { name: "Написать письмо" })).not.toBeDisabled());
+    fireEvent.click(within(step()).getByRole("button", { name: "Написать письмо" }));
+    const dlg = await screen.findByRole("dialog", { name: "Написать письмо" });
+    fireEvent.change(within(dlg).getByLabelText("Кому"), { target: { value: "olga@example.ru" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Открыть в почте" }));
+    await waitFor(async () => expect(journalOf((await api.wsCard("tasks", t.id)).activities, t.id).some((j) => j.event === "email")).toBe(true));
+    expect((await api.wsCard("tasks", t.id)).record.status).toBe("todo");
   });
 
   it("задача без связи: история недоступна с пояснением", async () => {

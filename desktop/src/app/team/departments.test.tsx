@@ -143,6 +143,24 @@ describe("«Отправить» в карточке", () => {
     expect(messages.at(-1)?.attachments).toEqual([expect.objectContaining({ type: "company", id })]);
   });
 
+  it("если один чат не принял карточку, отправленные снимаются с выбора, чтобы повтор не задвоил", async () => {
+    const { api, dlg } = await openCompany();
+    const list = within(dlg).getByRole("list", { name: "Кому отправить" });
+    const people = getState().team.filter((m) => m.user_id !== getState().ws?.me && !m.offline).slice(0, 2);
+    people.forEach((m) => fireEvent.click(within(list).getByRole("checkbox", { name: m.display_name })));
+    const real = api.wsChat.bind(api);
+    let posts = 0;
+    vi.spyOn(api, "wsChat").mockImplementation(((action: string, args?: Record<string, unknown>) => {
+      if (action === "chat_post" && ++posts === 2) return Promise.reject(new Error("Нет связи"));
+      return real(action, args);
+    }) as typeof api.wsChat);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Отправить" }));
+    await waitFor(() => expect(within(dlg).getByText("Выбрано: 1")).toBeInTheDocument());
+    expect((within(list).getByRole("checkbox", { name: people[0]!.display_name }) as HTMLInputElement).checked).toBe(false);
+    expect((within(list).getByRole("checkbox", { name: people[1]!.display_name }) as HTMLInputElement).checked).toBe(true);
+    vi.restoreAllMocks();
+  });
+
   it("отправляет сразу в несколько чатов: групповой и личный", async () => {
     const { api } = await import("../../api");
     render(<App />);

@@ -47,7 +47,9 @@ function FlowWithPeople({ task, state, parent, parentTable, lk }: { task: CrmRec
       {composing && (
         <ComposeDialog e={e} record={parent.record} lk={lk} emails={emails} people={people} onClose={() => setComposing(false)}
           extra={{ task_id: task.id, task_event: "email" }}
-          onSent={async () => {
+          onSent={async (how) => {
+            // Открытое в почтовой программе письмо ещё не отправлено: задачу закрывает только отправка через сервер.
+            if (how === "app") { toast("Письмо открыто в почте. Когда отправите его, отметьте задачу «Готово».", "info"); return; }
             if (await attempt(() => api.wsSave("tasks", task.id, { status: "done" }))) toast("Письмо записано, задача выполнена", "success");
           }} />
       )}
@@ -109,12 +111,12 @@ function FlowActions({ task, state, phones, emails, compose }: { task: CrmRecord
       break;
     case "reached":
       title = "Дозвонились";
-      hint = "Закройте задачу или отправьте письмо по итогам разговора — задача закроется после отправки.";
+      hint = "Закройте задачу или отправьте письмо по итогам разговора: при отправке через почтовый сервер задача закроется сама.";
       body = <>{doneBtn(true)}{mailBtn("Письмо по итогам")}</>;
       break;
     case "email":
       title = "Отправить письмо";
-      hint = emails.length ? "Письмо по шаблону; после отправки задача выполнится сама." : "В связанной карточке нет почты: адрес можно ввести вручную.";
+      hint = emails.length ? "Письмо по шаблону; при отправке через почтовый сервер задача выполнится сама." : "В связанной карточке нет почты: адрес можно ввести вручную.";
       body = <>{mailBtn("Написать письмо", true)}{doneBtn()}</>;
       break;
     default:

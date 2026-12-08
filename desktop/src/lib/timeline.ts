@@ -33,6 +33,7 @@ export function buildTimeline(sources: TimelineSource[], stageName: (id: string 
   for (const { card, source, table } of sources) {
     const r = card.record;
     const self = source ? { table, id: r.id } : null;
+    const visibleTasks = new Set((card.tasks ?? []).map((t) => t.id));
     push({ key: `created:${r.id}`, at: r.created_at, kind: "created", icon: "plus", label: source ? "Создана запись" : "Запись создана", text: "", who: r.created_by ?? null, source, open: self });
     for (const n of card.notes ?? []) if (!n.deleted_at) push({ key: `note:${n.id}`, at: n.created_at, kind: "note", icon: "note", label: "Заметка", text: String(n.body ?? ""), who: n.created_by, source, open: self });
     for (const c of card.comments ?? []) if (!c.deleted_at) push({ key: `comment:${c.id}`, at: c.created_at, kind: "comment", icon: "chat", label: "Комментарий", text: String(c.body ?? ""), who: c.created_by, source, open: self });
@@ -42,6 +43,8 @@ export function buildTimeline(sources: TimelineSource[], stageName: (id: string 
       // События задачи (комментарии, смены статуса, звонки; ADR-103) открывают саму задачу.
       const p = (a.payload && typeof a.payload === "object" ? a.payload : {}) as { task_id?: unknown; task_event?: unknown };
       if (typeof p.task_id === "string") {
+        // Задачу, скрытую правами (задачи карточки уже отобраны по видимости), в ленте не показываем вместе с её журналом.
+        if (!visibleTasks.has(p.task_id)) continue;
         const label = p.task_event === "comment" ? "Комментарий к задаче" : p.task_event === "status" ? "Задача" : `Задача: ${(ENUMS["activities.type"]?.[type] ?? type).toLowerCase()}`;
         push({ key: `activity:${a.id}`, at: String(a.occurred_at ?? a.created_at), kind: p.task_event === "comment" ? "comment" : "activity", icon: p.task_event === "comment" ? "chat" : ACTIVITY_ICON[type] ?? "dot", label, text: String(a.summary ?? ""), who: a.created_by, source, open: { table: "tasks", id: p.task_id } });
         continue;
