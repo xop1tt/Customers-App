@@ -488,7 +488,8 @@ export interface WsMember {
 export interface WsPresence { user_id: string; entity_type: string | null; entity_id: string | null; seen_at: string }
 /** Какие записи видит роль (ADR-096): все, свой отдел с подотделами (и записи без отдела), только свои. */
 export type RecordScope = "all" | "department" | "own";
-export interface WsRole { key: string; name: string; rank: number; system: boolean; permissions: string[]; scope?: RecordScope }
+/** `scope: null` — видимость ещё не выбиралась, действует умолчание по роли (lib/roleScope.ts). */
+export interface WsRole { key: string; name: string; rank: number; system: boolean; permissions: string[]; scope?: RecordScope | null }
 /** Отдел Workspace (ADR-096): дерево по `parent_id`, руководитель — `head_id`. */
 export interface Department { id: string; name: string; parent_id: string | null; head_id: string | null; position: number }
 export interface WsRoles { roles: WsRole[]; catalog: { key: string; description: string }[] }

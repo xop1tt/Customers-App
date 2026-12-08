@@ -22,8 +22,9 @@ export function RailIcon({ id }: { id: string }) {
     case "team":
       return (
         <Svg id="team">
-          <g className="ri-team-a"><circle cx="9" cy="8" r="3.2" /><path d="M2.8 20c0-3.4 2.8-5.5 6.2-5.5s6.2 2.1 6.2 5.5" /></g>
-          <g className="ri-team-b"><circle cx="16.5" cy="7" r="2.6" /><path d="M13.5 14.3c.9-.3 1.9-.4 3-.4 2.9 0 5 1.8 5 4.6" /></g>
+          {/* Оба человечка целые и не заходят друг за друга: при обмене местами ни у кого не видно «обрезанного» плеча. */}
+          <g className="ri-team-a"><circle cx="8" cy="8" r="3" /><path d="M2.6 19.5c0-3.1 2.4-5.1 5.4-5.1s5.4 2 5.4 5.1" /></g>
+          <g className="ri-team-b"><circle cx="17.2" cy="8.6" r="2.4" /><path d="M13.6 18.6c0-2.6 1.6-4.2 3.6-4.2s3.6 1.6 3.6 4.2" /></g>
         </Svg>
       );
     case "crm":

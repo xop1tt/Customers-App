@@ -136,6 +136,7 @@ export function resetWsMock() {
   invitations.clear();
   incoming.length = 0;
   auditLog.clear();
+  roleScopes.clear();
   lastMerge = null;
   active = null;
   imports.length = 0;
@@ -559,7 +560,7 @@ export async function wsCall(cmd: string, args: Record<string, unknown>, leads: 
       if (!TEAM) return { roles: [], catalog: [] };
       const sys = Object.keys(ROLE_PERMS).map((key) => ({ key, name: ROLE_NAME[key], rank: RANK[key], system: true, permissions: ROLE_PERMS[key] }));
       const own = (customRoles.get(ws.info.id) ?? []).map((r) => ({ ...r, system: false }));
-      const withScope = [...sys, ...own].map((r) => ({ ...r, scope: roleScopes.get(`${ws.info.id}:${r.key}`) ?? "all" }));
+      const withScope = [...sys, ...own].map((r) => ({ ...r, scope: roleScopes.get(`${ws.info.id}:${r.key}`) ?? null }));
       return { roles: withScope.sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)), catalog: ALL_PERMS.map((key) => ({ key, description: PERM_TEXT[key] })) };
     }
     case "ws_save_role": {
@@ -581,6 +582,7 @@ export async function wsCall(cmd: string, args: Record<string, unknown>, leads: 
     case "ws_set_role_scope": {
       if (!TEAM) return remoteOnly();
       if (!has(ws, "roles.manage")) fail("Нет прав на роли.");
+      if (ws.info.role !== "owner" && ws.info.role !== "admin") fail("Видимость записей ролей меняют только владелец и администратор.");
       const rank = RANK[s("key")] ?? roleOf(ws.info.id, s("key"))?.rank ?? 100;
       if (rank >= ws.info.rank) fail("Роль должна быть ниже вашей.");
       if (ws.info.rank < 100 && ws.info.role === s("key")) fail("Свою роль менять нельзя.");

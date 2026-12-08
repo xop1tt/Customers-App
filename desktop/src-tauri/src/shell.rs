@@ -131,6 +131,8 @@ pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
         app_bundle: bundle,
         can_update,
         sleeper: real_sleeper(),
+        // Поиск лидов при открытии программы: через несколько секунд, чтобы сначала открылось окно и база.
+        startup_search: Some(std::time::Duration::from_secs(8)),
     }))
 }
 

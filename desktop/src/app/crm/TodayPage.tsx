@@ -8,7 +8,8 @@ import { can, ENTITIES } from "../../lib/crm";
 import { integer, plural } from "../../lib/format";
 import { matchesSection } from "../../lib/leads";
 import { useNewSince } from "../../state/hooks";
-import { Button, Checkbox, EmptyState, Score, Segmented, Spinner } from "../../ui/kit";
+import { isSenior } from "../../lib/positions";
+import { Button, Checkbox, EmptyState, Score, Segmented, Select, Spinner } from "../../ui/kit";
 import { attempt, openRecord, select, setSection, useStore } from "../../state/store";
 import { useLookup, useWsQuery } from "./useCrm";
 import { BackupReminder } from "../BackupReminder";
@@ -23,6 +24,8 @@ export function TodayPage() {
   const since = useNewSince();
   const lk = useLookup();
   const [scope, setScope] = useState<"mine" | "all">("mine");
+  // Руководитель может посмотреть день конкретного сотрудника; выбор отдельный от «Мои»/«Все».
+  const [person, setPerson] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const { data, error } = useWsQuery(async () => {
     const [tasks, deals] = await Promise.all([
@@ -37,7 +40,11 @@ export function TodayPage() {
 
   const perms = ws?.permissions ?? [];
   const me = ws?.me;
-  const g = todayGroups(data.tasks, data.deals, new Date(), scope === "mine" ? me : undefined);
+  const members = ws?.members ?? [];
+  const meMember = members.find((m) => m.userId === me);
+  const lead = !!meMember && isSenior({ role: meMember.role, rank: meMember.rank, title: "" });
+  const chosen = lead && person ? members.find((m) => m.userId === person) ?? null : null;
+  const g = chosen ? todayGroups(data.tasks, data.deals, new Date(), chosen.userId, true) : todayGroups(data.tasks, data.deals, new Date(), scope === "mine" ? me : undefined);
   const fresh = leads.filter((l) => matchesSection(l, "new", since)).sort((a, b) => b.data.score - a.data.score).slice(0, 5);
   const freshTotal = leads.filter((l) => matchesSection(l, "new", since)).length;
 
@@ -69,7 +76,14 @@ export function TodayPage() {
     <div className="page scroll">
       <div className="crm-bar">
         <span className="muted">{new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</span>
-        <Segmented small value={scope} onChange={setScope} options={[{ value: "mine", label: "Мои" }, { value: "all", label: "Все" }]} />
+        <Segmented small value={(chosen ? "" : scope) as "mine" | "all"} onChange={(v) => { setPerson(null); setScope(v); }} options={[{ value: "mine", label: "Мои" }, { value: "all", label: "Все" }]} />
+        {lead && members.length > 1 && (
+          <span className={`today-person${chosen ? " on" : ""}`}>
+            <Select small width={190} label="Сотрудник" placeholder="Сотрудник…" value={chosen?.userId ?? ""}
+              options={members.filter((m) => m.userId !== me).map((m) => ({ value: m.userId, label: m.displayName || m.email || "Без имени", hint: m.roleName }))}
+              onChange={(v) => setPerson(v || null)} />
+          </span>
+        )}
         <span className="grow" />
         {can(perms, "create") && <Button small onClick={() => openRecord("tasks", "new")}>Новая задача</Button>}
         {can(perms, "create") && <Button small variant="primary" icon="plus" onClick={() => openRecord("deals", "new")}>Новая сделка</Button>}

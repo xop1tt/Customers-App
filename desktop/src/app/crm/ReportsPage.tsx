@@ -6,8 +6,8 @@ import { api } from "../../api";
 import { memberName } from "../../lib/crm";
 import { integer, money, plural } from "../../lib/format";
 import { getLanguage } from "../../lib/i18n";
-import { forecast, funnel, lostReasons, monthly, percent, periodStart, sources, summary, team, type ForecastRow, type Period } from "../../lib/reports";
-import { EmptyState, Segmented, Select, Spinner } from "../../ui/kit";
+import { customRange, forecast, funnel, lostReasons, monthly, percent, periodStart, sources, summary, team, type ForecastRow, type Period, type Since } from "../../lib/reports";
+import { EmptyState, Segmented, Select, Spinner, TextInput } from "../../ui/kit";
 import { useLookup, useWsQuery } from "./useCrm";
 
 const PERIODS: { value: Period; label: string }[] = [
@@ -15,13 +15,30 @@ const PERIODS: { value: Period; label: string }[] = [
   { value: "quarter", label: "Квартал" },
   { value: "year", label: "Год" },
   { value: "all", label: "Всё время" },
+  { value: "custom", label: "Интервал" },
 ];
+
+/** Дата для поля ввода: «ГГГГ-ММ-ДД» по местному времени. */
+const dayText = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const longDate = (d: Date) => d.toLocaleDateString(getLanguage() === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+/** Подпись выбранного периода справа от переключателя. */
+function rangeTitle(from: Since): string {
+  if (from === null) return "за всё время";
+  if (from instanceof Date) return `с ${longDate(from)}`;
+  const last = from.to ? new Date(from.to.getFullYear(), from.to.getMonth(), from.to.getDate() - 1) : null;
+  if (from.from && last) return `с ${longDate(from.from)} по ${longDate(last)}`;
+  if (from.from) return `с ${longDate(from.from)}`;
+  if (last) return `по ${longDate(last)}`;
+  return "за всё время";
+}
 
 const moneyList = (s: [string, number][]) => (s.length ? s.map(([cur, n]) => money(n, cur)).join(" · ") : "—");
 
 export function ReportsPage() {
   const lk = useLookup();
   const [period, setPeriod] = useState<Period>("month");
+  const [dates, setDates] = useState(() => { const now = new Date(); return { from: dayText(new Date(now.getFullYear(), now.getMonth(), 1)), to: dayText(now) }; });
   const [pipelineId, setPipelineId] = useState<string | null>(null);
   const { data, error } = useWsQuery(async () => {
     const [deals, history, tasks, activities] = await Promise.all([
@@ -39,7 +56,7 @@ export function ReportsPage() {
   const pipe = pipes.find((p) => p.id === pipelineId) ?? pipes.find((p) => p.is_default) ?? pipes[0];
   if (!pipe) return <div className="page"><EmptyState icon="list" title="Нет воронки">Создайте воронку в настройках рабочего пространства.</EmptyState></div>;
 
-  const from = periodStart(period);
+  const from: Since = period === "custom" ? customRange(dates.from, dates.to) : periodStart(period);
   const s = summary(data.deals, pipe.id, from);
   const steps = funnel([...lk.stages.values()], data.deals, data.history, pipe.id, from);
   const reasons = lostReasons(data.deals, pipe.id, from);
@@ -58,8 +75,15 @@ export function ReportsPage() {
       <div className="crm-bar">
         {pipes.length > 1 && <Select small value={pipe.id} options={pipes.map((p) => ({ value: p.id, label: String(p.name) }))} onChange={setPipelineId} label="Воронка" />}
         <Segmented small value={period} onChange={setPeriod} options={PERIODS} />
+        {period === "custom" && (
+          <span className="report-range" role="group" aria-label="Интервал отчёта">
+            <TextInput type="date" value={dates.from} max={dates.to || undefined} aria-label="Начало интервала" onChange={(v) => setDates((d) => ({ ...d, from: v }))} />
+            <span className="faint">—</span>
+            <TextInput type="date" value={dates.to} min={dates.from || undefined} aria-label="Конец интервала" onChange={(v) => setDates((d) => ({ ...d, to: v }))} />
+          </span>
+        )}
         <span className="grow" />
-        <span className="faint">{from ? `с ${from.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}` : "за всё время"}</span>
+        <span className="faint">{rangeTitle(from)}</span>
       </div>
 
       <div className="report-stats" role="list" aria-label="Итоги периода">
