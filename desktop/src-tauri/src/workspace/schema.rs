@@ -474,7 +474,8 @@ mod tests {
         if std::env::var_os("UPDATE_WEB_SCHEMA").is_some() {
             std::fs::write(path, &text).unwrap();
         }
-        let saved = std::fs::read_to_string(path).unwrap_or_default();
+        // На Windows git может отдать файл с CRLF: сравниваем содержимое, а не концы строк.
+        let saved = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
         assert_eq!(saved, text, "desktop/src/api/web/schema.json устарел: UPDATE_WEB_SCHEMA=1 cargo test --lib web_schema");
     }
 
