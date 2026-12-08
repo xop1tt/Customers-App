@@ -3,16 +3,20 @@
 // `crm_push`), поэтому здесь нет ни своего сервера прав, ни серверного ключа. Полной копии данных в браузере нет:
 // каждый список — запрос к серверу с фильтром, сортировкой и страницей.
 //
-// Команды, которым нужен компьютер (поиск клиентов, резервные копии, почта, звонки, обновления), отвечают
-// ошибкой `web_unavailable` с понятным текстом; экраны, которые без них не работают, появятся в вебе пакетами W3–W4.
+// Учётная запись — `account.ts` (W3), команда, чат и коннекторы — `team.ts` (W3–W4), импорт, экспорт и
+// вложения — `files.ts` (W4). Команды, которым нужен компьютер (поиск клиентов, резервные копии, отправка почты
+// через SMTP, обновления), отвечают ошибкой `web_unavailable`; их разделы в вебе скрыты (`lib/webScope.ts`).
 
 import type {
   AccountPrefs, BootInfo, CrmRecord, DevicePrefs, SessionInfo, Snapshot, SearchStatus, WorkspaceInfo, WsCard, WsCollection, WsConflict, WsMember, WsQuery, WsState,
 } from "../types";
 import { DEFAULT_DEVICE } from "../../state/store";
 import { loadConfig } from "./config";
-import { currentSession, onSessionExpired, rest, rpc, signIn, signOut, WebError, type WebSession } from "./http";
+import { currentSession, dropSession, onSessionExpired, rest, rpc, setSessionName, signIn, signOut, WebError, type WebSession } from "./http";
 import { listParams, queryFromConfig, quote } from "./query";
+import * as account from "./account";
+import { resetTeam, teamCall, type TeamContext } from "./team";
+import { filesCall, type FilesContext } from "./files";
 import { byType, entity, type EntityInfo } from "./schema";
 import { keys as dedupeKeys } from "./dedupe";
 
@@ -77,9 +81,41 @@ function platform(): BootInfo["platform"] {
   return p.includes("win") ? "windows" : p.includes("mac") ? "macos" : "linux";
 }
 
+let avatar: { user: string; data: string | null } | null = null;
+
 function sessionInfo(s: WebSession): SessionInfo {
   const u = s.user;
-  return { id: u.id, displayName: u.name, avatar: null, cloudUser: { id: u.id, email: u.email, newEmail: u.newEmail, confirmed: u.confirmed }, databasePath: "" };
+  return {
+    id: u.id, displayName: u.name, avatar: avatar?.user === u.id ? avatar.data : null,
+    cloudUser: { id: u.id, email: u.email, newEmail: u.newEmail, confirmed: u.confirmed }, databasePath: "",
+  };
+}
+
+/** Имя и фото из `user_profiles` (их видят участники Workspace) — как сверка профиля в приложении. */
+async function loadProfile(s: WebSession): Promise<void> {
+  const r = await rest<{ display_name: string | null; avatar_data: string | null }[]>("GET", `user_profiles?select=display_name,avatar_data&user_id=eq.${s.user.id}`).catch(() => null);
+  const row = r?.data?.[0];
+  avatar = { user: s.user.id, data: row?.avatar_data ?? null };
+  const name = row?.display_name?.trim();
+  if (name && name !== s.user.name) setSessionName(name);
+}
+
+async function setProfile(name: unknown, image: unknown): Promise<SessionInfo> {
+  const s = requireSession();
+  if (typeof name === "string") {
+    const n = account.checkedName(name);
+    await rest("PATCH", `user_profiles?user_id=eq.${s.user.id}`, { display_name: n }, { Prefer: "return=minimal" });
+    setSessionName(n);
+  }
+  if (typeof image === "string") {
+    const a = image.trim();
+    if (a && (!a.startsWith("data:image/") || a.length > 60_000)) throw new WebError("Картинка не подходит: нужен небольшой снимок в формате PNG, JPEG или WebP.", "bad_avatar");
+    await rest("PATCH", `user_profiles?user_id=eq.${s.user.id}`, { avatar_data: a || null }, { Prefer: "return=minimal" });
+    avatar = { user: s.user.id, data: a || null };
+  }
+  const info = sessionInfo(requireSession());
+  emit("session-changed", info);
+  return info;
 }
 
 function requireSession(): WebSession {
@@ -152,20 +188,49 @@ async function active(): Promise<{ ws: string; me: string; perms: Set<string> }>
 
 // ---------------------------------------------------------------- чтение
 
+/**
+ * Сервер с поиском W2 (`search_text`, миграция 20261208140000). Старый сервер организации без миграции отвечает
+ * ошибкой про неизвестный столбец — тогда поиск переходит на прежние условия по полям до перезагрузки страницы.
+ */
+let serverSearch = true;
+const noSearchText = (e: unknown) => serverSearch && e instanceof WebError && /search_text/.test(e.message);
+
+async function withSearch<T>(q: WsQuery, f: (server: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await f(serverSearch);
+  } catch (e) {
+    if (!q.search?.trim() || !noSearchText(e)) throw e;
+    serverSearch = false;
+    return f(false);
+  }
+}
+
 async function list(table: string, q: WsQuery = {}): Promise<{ items: CrmRecord[]; total: number }> {
   const e = entity(table);
   const { ws, me } = await active();
-  const p = listParams(e, q, ws, me);
-  const res = await rest<CrmRecord[]>("GET", `${e.table}?${p}`, undefined, { Prefer: "count=exact" });
-  return { items: res.data ?? [], total: res.total ?? res.data?.length ?? 0 };
+  return withSearch(q, async (server) => {
+    const p = listParams(e, q, ws, me, new Date(), true, server);
+    const res = await rest<CrmRecord[]>("GET", `${e.table}?${p}`, undefined, { Prefer: "count=exact" });
+    return { items: res.data ?? [], total: res.total ?? res.data?.length ?? 0 };
+  });
 }
 
 async function count(e: EntityInfo, q: WsQuery, ws: string, me: string): Promise<number> {
-  const p = listParams(e, q, ws, me, new Date(), false);
-  p.set("select", "id");
-  p.set("limit", "0");
-  const res = await rest<unknown[]>("GET", `${e.table}?${p}`, undefined, { Prefer: "count=exact" });
-  return res.total ?? 0;
+  return withSearch(q, async (server) => {
+    const p = listParams(e, q, ws, me, new Date(), false, server);
+    p.set("select", "id");
+    p.set("limit", "0");
+    const res = await rest<unknown[]>("GET", `${e.table}?${p}`, undefined, { Prefer: "count=exact" });
+    return res.total ?? 0;
+  });
+}
+
+/** Сводка CRM одной RPC (W2). Старый сервер без `crm_stats` — `null`, счётчики считаются запросами списков. */
+async function stats(ws: string): Promise<Record<string, unknown> | null> {
+  return rpc<Record<string, unknown>>("crm_stats", { p_workspace: ws }).catch((e: unknown) => {
+    if (e instanceof WebError && /crm_stats|schema cache|Could not find/.test(e.message)) return null;
+    throw e;
+  });
 }
 
 async function getRow(table: string, id: string, ws: string): Promise<CrmRecord | null> {
@@ -236,11 +301,15 @@ async function collections(): Promise<WsCollection[]> {
       .then((r) => r.data ?? []),
   ]);
   const visible = rows.filter((c) => !prefs.some((p) => p.hidden && p.collection_id === c.id));
+  // Коллекции без условий («Все компании», «Все контакты», «Все лиды») считает одна RPC сводки.
+  const plain = (c: WsCollection) => !(queryFromConfig(c.config).filters ?? []).length && ["companies", "contacts", "crm_leads"].includes(byType(c.entity_type)?.table ?? "");
+  const summary = visible.some(plain) ? await stats(ws).catch(() => null) : null;
   await Promise.all(visible.map(async (c) => {
     const pref = prefs.find((p) => p.collection_id === c.id);
     if (pref) c.position = pref.position;
     const e = byType(c.entity_type) ?? entity("companies");
-    c.count = await count(e, queryFromConfig(c.config), ws, me).catch(() => 0);
+    const fromStats = summary && plain(c) ? summary[e.table] : undefined;
+    c.count = typeof fromStats === "number" ? fromStats : await count(e, queryFromConfig(c.config), ws, me).catch(() => 0);
   }));
   return visible.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 }
@@ -367,22 +436,44 @@ async function savePrefs(rows: { id: string; position: number; hidden: boolean }
   emit("workspace-changed");
 }
 
-/** История этапов неудалённых сделок для отчётов воронки — страницами по 1000 (столько отдаёт PostgREST по умолчанию). */
+/**
+ * История этапов неудалённых сделок для отчётов воронки. Курсорная пагинация (W2) по `server_seq` (индекс
+ * `workspace_id, server_seq`): каждая страница — продолжение после последней строки, без OFFSET, который на
+ * больших журналах перечитывает всё сначала. Порядок для отчётов — по времени смены, как в приложении.
+ */
 const HISTORY_PAGE = 1000;
 const HISTORY_MAX = 100_000;
 async function stageHistory(): Promise<Record<string, unknown>[]> {
   const { ws } = await active();
-  const out: Record<string, unknown>[] = [];
-  for (let offset = 0; offset < HISTORY_MAX; offset += HISTORY_PAGE) {
+  const out: { seq: number; row: Record<string, unknown> }[] = [];
+  let after: number | null = null;
+  while (out.length < HISTORY_MAX) {
     const p = new URLSearchParams({
-      select: "deal_id,from_stage_id,to_stage_id,changed_at,deals!inner(id)", workspace_id: `eq.${ws}`, "deals.deleted_at": "is.null",
-      order: "changed_at.asc,server_seq.asc,id.asc", limit: String(HISTORY_PAGE), offset: String(offset),
+      select: "deal_id,from_stage_id,to_stage_id,changed_at,server_seq,deals!inner(id)", workspace_id: `eq.${ws}`, "deals.deleted_at": "is.null",
+      order: "server_seq.asc", limit: String(HISTORY_PAGE),
     });
+    if (after !== null) p.set("server_seq", `gt.${after}`);
     const rows = (await rest<Record<string, unknown>[]>("GET", `deal_stage_history?${p}`)).data ?? [];
-    for (const { deals: _d, ...r } of rows) out.push(r);
+    for (const { deals: _d, server_seq, ...r } of rows) out.push({ seq: Number(server_seq), row: r });
     if (rows.length < HISTORY_PAGE) break;
+    after = out[out.length - 1]!.seq;
   }
-  return out;
+  out.sort((x, y) => String(x.row.changed_at).localeCompare(String(y.row.changed_at)) || x.seq - y.seq);
+  return out.map((x) => x.row);
+}
+
+/** Закрыть конфликт; `takeLost` — вернуть потерянное значение новой правкой поверх текущей. */
+async function resolveConflict(id: string, takeLost: boolean) {
+  const { ws } = await active();
+  const c = (await rest<Record<string, unknown>[]>("GET", `sync_conflicts?select=*&workspace_id=eq.${ws}&id=eq.${encodeURIComponent(id)}`)).data?.[0];
+  if (!c) throw new WebError("Конфликт не найден.", "not_found");
+  if (takeLost && c.field !== "*deleted") {
+    const table = byType(String(c.entity_type))?.table;
+    if (!table) throw new WebError("Неизвестная сущность.", "bad_entity");
+    await save(table, String(c.entity_id), { [String(c.field)]: c.lost });
+  }
+  await rest("PATCH", `sync_conflicts?id=eq.${encodeURIComponent(id)}&workspace_id=eq.${ws}`, { resolved_at: new Date().toISOString() }, { Prefer: "return=minimal" });
+  emit("workspace-changed");
 }
 
 // ---------------------------------------------------------------- команды
@@ -391,6 +482,72 @@ const EMPTY_SNAP: Snapshot = { leads: [], sources: [], pipelineErrors: [], exclu
 const IDLE_SEARCH: SearchStatus = { running: false, progress: null, lastReport: null };
 
 let configError: string | null = null;
+/** Ссылка из письма, с которой открыта страница (фрагмент `#access_token=…`): обрабатывается при первом boot_info. */
+let pendingLink: string | null = null;
+/** Вход по ссылке восстановления: сессия есть, но до нового пароля интерфейс показывает экран входа. */
+let recovering = false;
+const INVITE_KEY = "customers.web.invite";
+
+/** Адрес этой страницы без параметров и фрагмента: возврат из писем и ссылки приглашений. */
+function pageUrl(): string {
+  return typeof location === "undefined" ? "" : `${location.origin}${location.pathname}`;
+}
+
+function session(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Убрать из адресной строки токены и код приглашения (они не должны остаться в истории и закладках). */
+function captureUrl() {
+  if (typeof location === "undefined") return;
+  const url = new URL(location.href);
+  const invite = url.searchParams.get("invite");
+  const hash = url.hash.length > 1 ? url.hash : "";
+  if (invite) session()?.setItem(INVITE_KEY, invite);
+  if (/access_token=|error=|error_description=|message=/.test(hash)) pendingLink = hash;
+  if (invite || pendingLink) {
+    url.searchParams.delete("invite");
+    history.replaceState(null, "", url.pathname + (url.search ? url.search : "") + (pendingLink ? "" : url.hash));
+  }
+}
+
+async function handlePendingLink(): Promise<void> {
+  const hash = pendingLink;
+  pendingLink = null;
+  if (!hash) return;
+  let outcome: account.LinkOutcome;
+  try {
+    outcome = await account.handleLinkFragment(hash);
+  } catch (e) {
+    outcome = { kind: "error", message: e instanceof Error ? e.message : String(e) };
+  }
+  const later = (payload: unknown) => setTimeout(() => emit("auth-callback", payload), 0);
+  if (outcome.kind === "newPassword") {
+    recovering = true;
+    later({ kind: "newPassword" });
+  } else if (outcome.kind === "signedIn") {
+    later({ kind: "message", message: outcome.type === "email_change" ? "Адрес почты изменён" : "Адрес подтверждён" });
+  } else if (outcome.kind !== "none") later(outcome);
+}
+
+/** Приглашение по ссылке веб-версии: принимается после входа, пространство открывается. */
+async function acceptPendingInvite(): Promise<void> {
+  const token = session()?.getItem(INVITE_KEY);
+  if (!token || !currentSession() || recovering) return;
+  try {
+    await teamCall("ws_accept_invitation", { token }, teamCtx);
+    session()?.removeItem(INVITE_KEY);
+    emit("toast", { kind: "info", text: "Вы присоединились к рабочему пространству" });
+  } catch (e) {
+    // Сбой сети или сервера — код остаётся до следующего открытия страницы; отказ по существу — код больше не нужен.
+    if (!(e instanceof WebError && (e.code === "network" || e.code === "unavailable" || (e.status ?? 0) >= 500))) session()?.removeItem(INVITE_KEY);
+    emit("toast", { kind: "error", text: e instanceof Error ? e.message : String(e) });
+  }
+}
 
 export async function init(): Promise<void> {
   try {
@@ -398,11 +555,56 @@ export async function init(): Promise<void> {
   } catch (e) {
     configError = e instanceof Error ? e.message : String(e);
   }
+  try {
+    captureUrl();
+  } catch {
+    pendingLink = null;
+  }
   onSessionExpired((reason) => {
     catalog = null;
     emit("session-ended", { reason });
   });
 }
+
+async function switchTo(id: string): Promise<WsState> {
+  const c = await loadCatalog();
+  if (!c.workspaces.some((w) => w.id === id)) throw new WebError("Такого Workspace нет в списке.", "not_found");
+  store()?.setItem(activeKey(c.user), id);
+  c.members = await membersFor(c, id);
+  emit("workspace-changed", { workspace: id });
+  return wsState();
+}
+
+const teamCtx: TeamContext = {
+  active: async () => {
+    const c = await loadCatalog();
+    const ws = activeId(c);
+    if (!ws) throw new WebError("Нет рабочего пространства.", "no_workspace");
+    const w = c.workspaces.find((x) => x.id === ws)!;
+    return { ws, me: c.user, role: w.role, name: w.name };
+  },
+  refresh: async () => {
+    await loadCatalog(true).catch(() => undefined);
+  },
+  state: () => wsState(),
+  switchTo,
+  emit,
+  pageUrl,
+};
+
+const filesCtx: FilesContext = {
+  active,
+  push,
+  members: async () => {
+    const { ws } = await active();
+    const c = await loadCatalog();
+    const list = c.members.length ? c.members : await loadMembers(ws).catch(() => []);
+    return new Map(list.map((m) => [m.userId, m.displayName]));
+  },
+  emit,
+};
+
+const device = () => deviceId();
 
 function devicePrefs(): DevicePrefs {
   // Веб открывается в CRM: поиска клиентов в браузере нет.
@@ -414,17 +616,93 @@ const a = (args: Record<string, unknown>, k: string) => String(args[k] ?? "");
 export async function call(cmd: string, args: Record<string, unknown>): Promise<unknown> {
   switch (cmd) {
     case "boot_info": {
-      const s = configError ? null : currentSession();
-      return { version: VERSION, platform: platform(), cloudAvailable: !configError, session: s ? sessionInfo(s) : null, device: devicePrefs(), error: configError } satisfies BootInfo;
+      if (!configError) await handlePendingLink();
+      const s = configError || recovering ? null : currentSession();
+      if (s && avatar?.user !== s.user.id) await loadProfile(s);
+      if (s) setTimeout(() => void acceptPendingInvite(), 0);
+      const live = s ? currentSession() : null;
+      return { version: VERSION, platform: platform(), cloudAvailable: !configError, session: live ? sessionInfo(live) : null, device: devicePrefs(), error: configError } satisfies BootInfo;
     }
     case "cloud_sign_in":
       catalog = null;
+      recovering = false;
       await signIn(a(args, "email"), a(args, "password"));
       return null;
     case "logout":
       catalog = null;
+      avatar = null;
+      recovering = false;
+      resetTeam();
       await signOut();
       return null;
+    case "cloud_sign_up":
+      catalog = null;
+      return account.signUp(a(args, "email"), a(args, "password"), a(args, "confirm"), a(args, "username"), device());
+    case "cloud_confirm":
+      catalog = null;
+      if (!(await account.verify(a(args, "email"), a(args, "code"), "signup"))) throw new WebError("Код неверный или устарел. Запросите новое письмо.", "invalid_code");
+      return null;
+    case "cloud_resend_confirmation":
+      await account.resendConfirmation(a(args, "email"), device());
+      return null;
+    case "cloud_request_reset":
+      return account.requestReset(a(args, "email"), device());
+    case "cloud_finish_reset":
+      catalog = null;
+      await account.finishReset(a(args, "email"), a(args, "code"), a(args, "password"), a(args, "confirm"));
+      recovering = false;
+      return null;
+    case "cloud_set_password_after_recovery":
+      if (a(args, "password") !== a(args, "confirm")) throw new WebError("Пароли не совпадают.", "passwords_differ");
+      await account.setNewPassword(a(args, "password"));
+      recovering = false;
+      catalog = null;
+      return null;
+    case "change_cloud_password":
+      await account.changePassword(a(args, "current"), a(args, "new"), a(args, "confirm"));
+      return null;
+    case "change_cloud_email":
+      await account.changeEmail(a(args, "email"), a(args, "password"), device());
+      emit("session-changed", sessionInfo(requireSession()));
+      return null;
+    case "confirm_cloud_email":
+      await account.confirmEmailChange(a(args, "email"), a(args, "code"));
+      emit("session-changed", sessionInfo(requireSession()));
+      return null;
+    case "resend_cloud_email_change":
+      await account.resendEmailChange(device());
+      return null;
+    case "delete_cloud_account": {
+      const text = await account.deleteAccount(a(args, "password"));
+      catalog = null;
+      avatar = null;
+      dropSession();
+      return text;
+    }
+    case "handle_auth_url": {
+      pendingLink = a(args, "url").split("#")[1] ? `#${a(args, "url").split("#")[1]}` : null;
+      await handlePendingLink();
+      return recovering ? { kind: "newPassword" } : { kind: "signedIn" };
+    }
+    case "set_profile":
+      return setProfile(args.name, args.avatar);
+    // Что в вебе работает иначе, чем на компьютере: звонок и письмо открывают приложение системы по ссылке.
+    case "call_apps":
+      return [{ id: "system", title: "Стандартное приложение системы", installed: true, opensChat: false }];
+    case "call_phone":
+      window.open(`tel:${a(args, "phone").replace(/[^\d+]/g, "")}`, "_self");
+      return null;
+    case "mail_state":
+      return { account: null, delivery: "mailApp", hasPassword: false, smtpReady: false, signature: readJson(accountKey(requireSession().user.id), DEFAULT_ACCOUNT).signature };
+    case "open_in_mail_app": {
+      const q = new URLSearchParams({ subject: a(args, "subject"), body: a(args, "body") }).toString().replace(/\+/g, "%20");
+      window.open(`mailto:${encodeURIComponent(a(args, "to")).replace(/%40/g, "@")}?${q}`, "_self");
+      return null;
+    }
+    case "hub_load":
+      return {};
+    case "whats_new":
+      return { show: false };
     case "device_prefs":
       return devicePrefs();
     case "patch_device_prefs": {
@@ -457,15 +735,8 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
       return wsState();
     case "ws_refresh":
       return wsState(true);
-    case "ws_switch": {
-      const c = await loadCatalog();
-      const id = a(args, "id");
-      if (!c.workspaces.some((w) => w.id === id)) throw new WebError("Такого Workspace нет в списке.", "not_found");
-      store()?.setItem(activeKey(c.user), id);
-      c.members = await membersFor(c, id);
-      emit("workspace-changed", { workspace: id });
-      return wsState();
-    }
+    case "ws_switch":
+      return switchTo(a(args, "id"));
     case "ws_create_workspace": {
       const name = a(args, "name").trim();
       if (!name || [...name].length > 120) throw new WebError("Название — от 1 до 120 символов.", "bad_name");
@@ -508,10 +779,22 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     }
     case "ws_conflicts":
       return { conflicts: [], rejected: [] };
+    case "ws_resolve_conflict":
+      await resolveConflict(a(args, "id"), Boolean(args.takeLost));
+      return null;
     case "ws_incoming":
       return [];
-    default:
+    case "ws_stats": {
+      const { ws } = await active();
+      return stats(ws);
+    }
+    default: {
+      const team = await teamCall(cmd, args, teamCtx);
+      if (team !== undefined) return team;
+      const files = await filesCall(cmd, args, filesCtx, serverSearch);
+      if (files !== undefined) return files;
       console.warn(`[web] команда недоступна в веб-версии: ${cmd}`);
       throw new WebError(UNAVAILABLE, "web_unavailable");
+    }
   }
 }

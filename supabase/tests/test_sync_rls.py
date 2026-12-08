@@ -191,7 +191,7 @@ def test_no_service_role_key_in_client_code():
     # Код, который попадает в приложение и его сборку (тесты с поддельными ключами не в счёт).
     desktop = root / "desktop"
     shipped = [desktop / "src", desktop / "src-tauri" / "src", desktop / "scripts", desktop / "installer"]
-    exts = ("*.rs", "*.ts", "*.tsx", "*.cjs", "*.sh", "*.iss", "*.ps1", "*.json")
+    exts = ("*.rs", "*.ts", "*.tsx", "*.cjs", "*.mjs", "*.sh", "*.iss", "*.ps1", "*.json")
     files = [p for d in shipped for ext in exts for p in d.rglob(ext) if "node_modules" not in p.parts]
     files += [desktop / "src-tauri" / "tauri.conf.json", root / "scripts" / "make-macos-signing-certificate.sh"]
     assert len(files) > 50

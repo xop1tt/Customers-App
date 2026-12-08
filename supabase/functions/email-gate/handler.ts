@@ -9,10 +9,11 @@ import { json } from "../_shared/http.ts";
 import { rpc } from "../_shared/db.ts";
 import { clientIp, DEFAULT_IP_HEADERS } from "../_shared/ip.ts";
 import { limitMessage, type Verdict } from "../_shared/messages.ts";
+import { withCors } from "../_shared/cors.ts";
 
 const ACTIONS = new Set(["signup", "recovery", "email_change"]);
 
-export async function handler(req: Request): Promise<Response> {
+async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ allowed: false, reason: "method_not_allowed" }, 405);
   let body: { action?: unknown; email?: unknown; device_id?: unknown };
   try {
@@ -40,3 +41,6 @@ export async function handler(req: Request): Promise<Response> {
   }
   return json({ allowed: true });
 }
+
+/** Вызов из браузера веб-версии разрешён только с адресов WEB_ORIGINS (W5); без Origin — как раньше. */
+export const handler = withCors(handle);

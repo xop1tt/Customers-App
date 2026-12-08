@@ -361,6 +361,7 @@ exports[`золотой слепок API > lib/onboarding.ts 1`] = `
 
 exports[`золотой слепок API > lib/platform.ts 1`] = `
 {
+  "WEB_DOWNLOAD": "string",
   "copyText": "function/1",
   "isMac": "function/0",
   "modKey": "function/0",
@@ -544,6 +545,16 @@ exports[`золотой слепок API > lib/visibility.ts 1`] = `
 {
   "HIDDEN_SLOWDOWN": "number",
   "isHidden": "function/0",
+}
+`;
+
+exports[`золотой слепок API > lib/webScope.ts 1`] = `
+{
+  "WEB_MODULES": "object{}",
+  "WEB_SETTINGS": "object{}",
+  "aiAvailable": "function/0",
+  "moduleAvailable": "function/1",
+  "settingsAvailable": "function/1",
 }
 `;
 

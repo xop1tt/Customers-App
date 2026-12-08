@@ -95,6 +95,14 @@ export function authError(status: number, body: unknown): WebError {
     validation_failed: "Проверьте адрес электронной почты.",
     over_email_send_rate_limit: "Слишком много попыток. Подождите немного и повторите.",
     over_request_rate_limit: "Слишком много попыток. Подождите немного и повторите.",
+    weak_password: "Пароль: не короче 8 символов, строчные и заглавные буквы и цифры.",
+    email_exists: "Этот адрес уже используется другой учётной записью.",
+    user_already_exists: "Этот адрес уже используется другой учётной записью.",
+    conflict: "Этот адрес уже используется другой учётной записью.",
+    otp_expired: "Код неверный или устарел. Запросите новое письмо.",
+    otp_disabled: "Код неверный или устарел. Запросите новое письмо.",
+    same_password: "Новый пароль совпадает с текущим.",
+    reauthentication_needed: "Введите пароль ещё раз.",
   };
   if (code === "invalid_grant" && msg.toLowerCase().includes("credentials")) return new WebError(BAD_LOGIN, code, status);
   const text = known[code];
@@ -103,6 +111,7 @@ export function authError(status: number, body: unknown): WebError {
     return new WebError(SESSION_EXPIRED, "session_expired", status);
   }
   if (status === 429) return new WebError("Слишком много попыток. Подождите немного и повторите.", "rate_limited", status);
+  if (msg.includes("hook")) return new WebError("Не удалось отправить письмо: почтовый сервис недоступен или исчерпан лимит. Попробуйте позже.", "mail_unavailable", status);
   if (status === 401) return new WebError(SESSION_EXPIRED, "session_expired", status);
   return new WebError(msg ? `Ошибка сервера: ${msg.slice(0, 200)}` : `Ошибка сервера: HTTP ${status}`, code, status);
 }
@@ -143,7 +152,7 @@ function userFrom(u: Record<string, unknown>): WebUser {
   };
 }
 
-function take(data: unknown): WebSession {
+export function take(data: unknown): WebSession {
   const o = (data ?? {}) as Record<string, unknown>;
   if (typeof o.access_token !== "string" || typeof o.refresh_token !== "string" || !o.user) {
     throw new WebError("Ошибка сервера: ответ входа без токена.", "server");
@@ -158,6 +167,58 @@ export function validEmail(raw: string): string {
   const email = raw.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new WebError("Проверьте адрес электронной почты.", "invalid_email");
   return email;
+}
+
+/** Запрос к Supabase Auth (`path` — после `/auth/v1`); ошибка — текстом для человека. */
+export async function auth<T = unknown>(method: string, path: string, body?: unknown, bearer?: string): Promise<T> {
+  const res = await send(`/auth/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), token: bearer });
+  const data = await json(res);
+  if (!res.ok) throw authError(res.status, data);
+  return data as T;
+}
+
+/** Запрос к Auth от имени пользователя (`/user`, `/logout`): токен обновляется заранее, 401 — один повтор. */
+export async function authAs<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  try {
+    return await auth<T>(method, path, body, await token());
+  } catch (e) {
+    if (e instanceof WebError && e.status === 401) return auth<T>(method, path, body, (await refresh()).access);
+    throw e;
+  }
+}
+
+/** Вызов Edge Function (`/functions/v1/<name>`). Ответ — JSON как есть, вместе с кодом ответа. */
+export async function edge(name: string, body: unknown, withUser = false): Promise<{ status: number; data: Record<string, unknown> }> {
+  const res = await send(`/functions/v1/${name}`, { method: "POST", body: JSON.stringify(body), token: withUser ? await token() : undefined });
+  const data = await json(res);
+  return { status: res.status, data: (data && typeof data === "object" ? data : {}) as Record<string, unknown> };
+}
+
+/** Сессия по токенам из ссылки письма (фрагмент адреса после перехода): пользователь берётся с сервера. */
+export async function sessionFromTokens(access: string, refreshToken: string, expiresIn: number): Promise<WebSession> {
+  const user = await auth<Record<string, unknown>>("GET", "/user", undefined, access);
+  return take({ access_token: access, refresh_token: refreshToken, expires_in: expiresIn, user });
+}
+
+/** Свежие данные пользователя (подтверждение почты, новый адрес). */
+export async function reloadUser(): Promise<WebSession | null> {
+  const u = await authAs<Record<string, unknown>>("GET", "/user");
+  const s = currentSession();
+  if (!s) return null;
+  const next = { ...s, user: { ...userFrom(u), name: s.user.name } };
+  saveSession(next);
+  return next;
+}
+
+/** Имя профиля, показанное в интерфейсе (после правки в настройках). */
+export function setSessionName(name: string) {
+  const s = currentSession();
+  if (s) saveSession({ ...s, user: { ...s.user, name } });
+}
+
+/** Забыть сессию в браузере без запроса к серверу (удаление учётной записи, ссылка восстановления). */
+export function dropSession() {
+  saveSession(null);
 }
 
 export async function signIn(rawEmail: string, password: string): Promise<WebSession> {

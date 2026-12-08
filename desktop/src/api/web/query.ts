@@ -90,12 +90,30 @@ function emptyCond(col: string, kind: Kind, empty: boolean): string {
   return empty ? `or(${col}.is.null,${col}.eq."")` : `and(${col}.not.is.null,${col}.neq."")`;
 }
 
-/** Поиск по полям сущности; у массивов (телефоны, почта) — точное совпадение элемента, подстроку ищет только текст. */
-function searchCond(e: EntityInfo, text: string): string | null {
+/** Сущности, у которых на сервере есть вычисляемое поле `search_text` и индекс pg_trgm (миграция 20261208140000). */
+export const SERVER_SEARCH = new Set(["companies", "contacts", "crm_leads", "deals", "tasks"]);
+
+/** Цифры номера телефона, если текст похож на телефон («+7 916 12», «123-45»), иначе null. */
+export function phoneDigits(text: string): string | null {
+  if (!/^[\d\s()+.-]+$/.test(text)) return null;
+  const digits = text.replace(/\D/g, "");
+  return digits.length >= 3 && digits !== text ? digits : null;
+}
+
+/**
+ * Поиск по полям сущности. На сервере с `search_text` — подстрока по всем полям поиска, включая телефоны
+ * (и только цифрами) и почту. Старый сервер без него: у массивов — точное совпадение элемента, подстроку ищет
+ * только текст (как в W1).
+ */
+function searchCond(e: EntityInfo, text: string, server: boolean): string | null {
   const t = text.trim();
   if (!t || !e.search.length) return null;
-  const like = quote(`*${likeText(t)}*`);
-  const parts = e.search.map((c) => (TEXT_ARRAYS.has(c) ? `${c}.cs.{${quote(t)}}` : `${c}.ilike.${like}`));
+  const like = (s: string) => quote(`*${likeText(s)}*`);
+  if (server && SERVER_SEARCH.has(e.table)) {
+    const digits = phoneDigits(t);
+    return digits ? `or(search_text.ilike.${like(t)},search_text.ilike.${like(digits)})` : `search_text.ilike.${like(t)}`;
+  }
+  const parts = e.search.map((c) => (TEXT_ARRAYS.has(c) ? `${c}.cs.{${quote(t)}}` : `${c}.ilike.${like(t)}`));
   return `or(${parts.join(",")})`;
 }
 
@@ -105,11 +123,11 @@ export interface ListRequest {
 }
 
 /** Параметры PostgREST для списка: только записи выбранного Workspace (RLS дополнительно ограничит видимые). */
-export function listParams(e: EntityInfo, q: WsQuery, workspace: string, me: string, now = new Date(), withPage = true): URLSearchParams {
+export function listParams(e: EntityInfo, q: WsQuery, workspace: string, me: string, now = new Date(), withPage = true, serverSearch = true): URLSearchParams {
   const conds: string[] = [`workspace_id.eq.${quote(workspace)}`, q.deleted ? "deleted_at.not.is.null" : "deleted_at.is.null"];
   if (!q.archived && has(e, "archived_at")) conds.push("archived_at.is.null");
   for (const f of q.filters ?? []) conds.push(...condition(e, f, me, now));
-  const s = searchCond(e, q.search ?? "");
+  const s = searchCond(e, q.search ?? "", serverSearch);
   if (s) conds.push(s);
   const p = new URLSearchParams();
   p.set("select", "*");

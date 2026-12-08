@@ -8,6 +8,7 @@ import { RailIcon } from "./RailIcons";
 import { openModule, toggleAi, toggleChat, useStore } from "../state/store";
 import { unreadTotal } from "../state/team";
 import { useHub } from "../state/hub";
+import { aiAvailable, moduleAvailable } from "../lib/webScope";
 
 export const RAIL_W = 64;
 
@@ -20,7 +21,7 @@ export function ModuleRail() {
   const chatOpen = useStore((s) => s.chatPopup);
   const chatReady = useStore((s) => !!s.ws?.active);
   const unread = unreadTotal(chat);
-  const aiOn = useHub().ai.enabled;
+  const aiOn = useHub().ai.enabled && aiAvailable();
   const hasWs = useStore((s) => !!s.ws?.active);
   const current = moduleOf(section);
   const badge: Record<ModuleId, number> = {
@@ -31,7 +32,7 @@ export function ModuleRail() {
 
   return (
     <nav className="rail" aria-label="Модули" style={{ width: RAIL_W }}>
-      {MODULES.filter((m) => m.id !== "crm" || hasWs).map((m) => {
+      {MODULES.filter((m) => (m.id !== "crm" || hasWs) && moduleAvailable(m.id)).map((m) => {
         const n = badge[m.id];
         const label = n > 0 ? `${m.title}, новых: ${n}` : m.title;
         return (

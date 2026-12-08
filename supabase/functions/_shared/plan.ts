@@ -65,8 +65,17 @@ export function planMails(p: HookPayload): Plan {
   }
 }
 
-/** Куда вернуть пользователя после ссылки: только наша схема приложения, иначе site_url. */
-export function safeRedirect(redirectTo: string, siteUrl: string, allowedPrefix: string): string {
+/** Куда вернуть пользователя после ссылки: наша схема приложения или сайт веб-версии из WEB_ORIGINS
+ *  (сравнивается весь origin, а не начало строки), иначе site_url. */
+export function safeRedirect(redirectTo: string, siteUrl: string, allowedPrefix: string, webOrigins: Set<string> = new Set()): string {
   if (redirectTo && redirectTo.startsWith(allowedPrefix)) return redirectTo;
+  if (redirectTo && webOrigins.size) {
+    try {
+      const u = new URL(redirectTo);
+      if (webOrigins.has(u.origin) && !u.username && !u.password) return redirectTo;
+    } catch {
+      // не адрес — site_url
+    }
+  }
   return siteUrl;
 }
