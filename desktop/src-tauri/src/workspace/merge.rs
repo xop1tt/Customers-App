@@ -121,7 +121,7 @@ pub fn merge(store: &WorkspaceStore, req: &MergeRequest) -> AppResult<Merged> {
     let remove = store.get(table, &req.remove)?.filter(|r| r["deleted_at"].is_null()).ok_or_else(|| err("Вторая запись не найдена или уже удалена."))?;
     let mut values = Map::new();
     for (k, v) in &req.values {
-        if FIXED.contains(&k.as_str()) || e.field(k).map_or(true, |f| !f.writable) {
+        if FIXED.contains(&k.as_str()) || e.field(k).is_none_or(|f| !f.writable) {
             return Err(err(format!("Поле «{k}» нельзя выбрать при объединении.")));
         }
         values.insert(k.clone(), v.clone());
@@ -162,7 +162,7 @@ pub fn merge(store: &WorkspaceStore, req: &MergeRequest) -> AppResult<Merged> {
             for (link, deal, role) in deal_links(store, &req.remove)? {
                 let target = deal_contact_id(&deal, &req.keep);
                 let existing = store.get("deal_contacts", &target)?;
-                if existing.as_ref().map_or(true, |r| !r["deleted_at"].is_null()) {
+                if existing.as_ref().is_none_or(|r| !r["deleted_at"].is_null()) {
                     let mut f = Map::new();
                     f.insert("deal_id".into(), json!(deal));
                     f.insert("contact_id".into(), json!(req.keep));
