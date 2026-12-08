@@ -14,4 +14,10 @@ regexes = [
   '''local-test-[a-z0-9-]+''',
   # Пароли служебных ролей локального Postgres стенда.
   '''postgres(ql)?://(postgres|authenticator|supabase_auth_admin):(postgres|authenticator|auth_admin)@''',
+  # Выдуманный ключ восстановления демо-ядра (api/mock.ts) и тестов его формата.
+  '''7KQ2M-?XW9RT-?4HBNC-?P3VZE-?6GJ8S-?YD5FA''',
+  # Тестовый секрет функции market-relay (relay_test.ts).
+  '''0123456789abcdef0123''',
+  # Токен Fernet из теста старого Swift-приложения, зашифрован ключом от строки "test-secret" (папка macos/ удалена).
+  '''gAAAAABpDBcAAAECAwQFBgcICQoLDA0ODx[A-Za-z0-9_=-]+''',
 ]
