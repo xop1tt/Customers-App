@@ -101,8 +101,8 @@ describe("фильтр «чьи записи»", () => {
   });
 });
 
-describe("«Обсудить» в карточке", () => {
-  it("создаёт обсуждение с прикреплённой карточкой и открывает чат", async () => {
+describe("«Отправить» в карточке", () => {
+  const openCompany = async () => {
     render(<App />);
     await waitFor(() => expect(getState().chat?.available).toBe(true));
     await waitFor(() => expect(getState().team.length).toBeGreaterThan(1));
@@ -112,12 +112,54 @@ describe("«Обсудить» в карточке", () => {
     const items = (await api.wsCollectionItems(col.id)).items;
     expect(items.length).toBeGreaterThan(0);
     openRecord("companies", items[0]!.id);
-    fireEvent.click(await screen.findByRole("button", { name: "Обсудить" }));
-    const dlg = await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: "Обсудить" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Отправить" }));
+    return { api, id: items[0]!.id, dlg: await screen.findByRole("dialog", { name: "Отправить в чат" }) };
+  };
+
+  it("создаёт новое обсуждение с прикреплённой карточкой и открывает чат", async () => {
+    const { dlg } = await openCompany();
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Новое обсуждение" }));
     fireEvent.click(within(dlg).getAllByRole("checkbox")[0]!);
-    fireEvent.click(within(dlg).getByRole("button", { name: "Начать обсуждение" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Создать и отправить" }));
     await waitFor(() => expect(getState().chatPopup).toBe(true));
     expect(getState().chatOpen).toBeTruthy();
+  });
+
+  it("отправляет карточку в личный чат коллеге и открывает этот чат", async () => {
+    const { api, id, dlg } = await openCompany();
+    const list = within(dlg).getByRole("list", { name: "Кому отправить" });
+    const colleague = getState().team.find((m) => m.user_id !== getState().ws?.me && !m.offline)!;
+    fireEvent.click(within(list).getByRole("checkbox", { name: colleague.display_name }));
+    fireEvent.change(within(dlg).getByLabelText("Сообщение"), { target: { value: "Глянь клиента" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Отправить" }));
+    await waitFor(() => expect(getState().chatOpen).toBeTruthy());
+    const chats = await api.wsChat<{ id: string; kind: string; participants: { user_id: string }[] }[]>("chat_list");
+    const direct = chats.find((c) => c.id === getState().chatOpen)!;
+    expect(direct.kind).toBe("direct");
+    expect(direct.participants.map((p) => p.user_id)).toContain(colleague.user_id);
+    const { messages } = await api.wsChat<{ messages: { body: string; attachments?: { type: string; id: string }[] }[] }>("chat_messages", { conversation: direct.id });
+    expect(messages.at(-1)?.body).toBe("Глянь клиента");
+    expect(messages.at(-1)?.attachments).toEqual([expect.objectContaining({ type: "company", id })]);
+  });
+
+  it("отправляет сразу в несколько чатов: групповой и личный", async () => {
+    const { api } = await import("../../api");
+    render(<App />);
+    await waitFor(() => expect(getState().team.length).toBeGreaterThan(1));
+    const colleague = getState().team.find((m) => m.user_id !== getState().ws?.me && !m.offline)!;
+    const group = await api.wsChat<{ id: string }>("chat_create_group", { title: "Продажи юг", members: [colleague.user_id] });
+    cleanup();
+    const { dlg } = await openCompany();
+    const list = within(dlg).getByRole("list", { name: "Кому отправить" });
+    await waitFor(() => expect(within(list).getByRole("checkbox", { name: "Продажи юг" })).toBeInTheDocument());
+    fireEvent.click(within(list).getByRole("checkbox", { name: "Продажи юг" }));
+    fireEvent.click(within(list).getByRole("checkbox", { name: colleague.display_name }));
+    expect(within(dlg).getByText("Выбрано: 2")).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Отправить" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Отправить в чат" })).toBeNull());
+    const { messages } = await api.wsChat<{ messages: { attachments?: unknown[] }[] }>("chat_messages", { conversation: group.id });
+    expect(messages.at(-1)?.attachments).toHaveLength(1);
   });
 });
 

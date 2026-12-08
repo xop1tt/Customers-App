@@ -100,7 +100,7 @@ export function CustomFieldsEditor({ onClose }: { onClose: () => void }) {
               <IconButton icon="arrowDown" tip="Ниже" disabled={!can || i === list.length - 1} onClick={() => void move(i, 1)} />
             </span>
             <FieldRow def={f} disabled={!can} onSave={(patch) => void run(api.wsSave("custom_fields", f.id, patch))} />
-            {can && <IconButton icon="trash" tip="Удалить поле" onClick={() => void removeField(f.id, String(f.label ?? ""))} />}
+            {can && <IconButton icon="trash" danger tip="Удалить поле" onClick={() => void removeField(f.id, String(f.label ?? ""))} />}
           </li>
         ))}
         {!list.length && <li className="faint">Полей пока нет.</li>}

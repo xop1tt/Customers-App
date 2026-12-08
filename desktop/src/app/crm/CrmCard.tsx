@@ -183,12 +183,15 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
   return (
     <div className="inspector-body">
       <div className="insp-head">
-        <div className="row insp-tags">
-          <Tag><Icon name={e.icon} size={12} /> {e.one}</Tag>
-          {status && <Tag tone={STATUS_TONE[String(r.status)] ?? "gray"}>{status}</Tag>}
-          {e.type === "deal" && typeof r.amount === "number" && <Tag tone="blue">{money(r.amount, String(r.currency ?? "RUB"))}</Tag>}
-          {r.archived_at && <Tag icon="archive">В архиве</Tag>}
-          {r.deleted_at && <Tag tone="red" icon="trash">Удалено</Tag>}
+        <div className="row insp-top">
+          <div className="row insp-tags">
+            <Tag><Icon name={e.icon} size={12} /> {e.one}</Tag>
+            {status && <Tag tone={STATUS_TONE[String(r.status)] ?? "gray"}>{status}</Tag>}
+            {e.type === "deal" && typeof r.amount === "number" && <Tag tone="blue">{money(r.amount, String(r.currency ?? "RUB"))}</Tag>}
+            {r.archived_at && <Tag icon="archive">В архиве</Tag>}
+            {r.deleted_at && <Tag tone="red" icon="trash">Удалено</Tag>}
+          </div>
+          <IconButton icon="x" className="insp-close" tip="Закрыть (Esc)" aria-label="Закрыть" onClick={() => openRecord(e.table, null)} />
         </div>
         <h3 className="insp-title selectable">{e.title(r)}</h3>
         <WatchingNow type={e.type} id={r.id} />
@@ -200,7 +203,6 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
           {e.type === "task" && editable && (
             <IconButton icon="check" tip={r.status === "done" ? "Вернуть в работу" : "Выполнено"} active={r.status === "done"} onClick={() => save({ status: r.status === "done" ? "todo" : "done" })} />
           )}
-          {"archived_at" in r && editable && <IconButton icon="archive" tip={r.archived_at ? "Вернуть из архива" : "В архив"} active={!!r.archived_at} onClick={() => save({ archived_at: r.archived_at ? null : new Date().toISOString() })} />}
           {!r.deleted_at && actionsFor(market, e.type).map(({ app, action }) => (
             <Button key={`${app.app_id}:${action.id}`} small variant="ghost" title={`${app.name}: ${action.label}`} onClick={() => {
               const url = actionUrl(action, app.scopes, { id, type: e.type, title: e.title(r) });
@@ -208,14 +210,15 @@ function RecordCard({ e, id }: { e: EntityMeta; id: string }) {
             }}><span aria-hidden>{app.icon}</span> {action.label}</Button>
           ))}
           <span className="grow" />
-          {DISCUSSABLE.includes(e.type) && !r.deleted_at && chatOn && perms.includes("records.create") && (
-            <Button small variant="ghost" icon="chat" onClick={() => setDiscussing(true)}>Обсудить</Button>
-          )}
           {(e.type === "company" || e.type === "contact") && !r.deleted_at && canMerge(perms) && <IconButton icon="merge" tip="Объединить с дубликатом" onClick={() => setMerging(true)} />}
+          {/* Порядок справа: «Отправить» → «В архив» → «Удалить» (зона риска). «Закрыть» — в правом верхнем углу. */}
+          {DISCUSSABLE.includes(e.type) && !r.deleted_at && chatOn && perms.includes("records.create") && (
+            <Button small variant="ghost" icon="share" onClick={() => setDiscussing(true)}>Отправить</Button>
+          )}
+          {"archived_at" in r && editable && <IconButton icon="archive" tip={r.archived_at ? "Вернуть из архива" : "В архив"} active={!!r.archived_at} onClick={() => save({ archived_at: r.archived_at ? null : new Date().toISOString() })} />}
           {deletable && (r.deleted_at
             ? <Button small icon="refresh" onClick={() => void attempt(() => api.wsRestore(e.table, id))}>Восстановить</Button>
-            : <IconButton icon="trash" tip="Удалить" onClick={() => void remove()} />)}
-          <IconButton icon="x" tip="Закрыть (Esc)" aria-label="Закрыть" onClick={() => openRecord(e.table, null)} />
+            : <IconButton icon="trash" danger tip="Удалить" onClick={() => void remove()} />)}
         </div>
       </div>
       {discussing && DISCUSSABLE.includes(e.type) && <DiscussDialog type={e.type as ChatCardType} id={id} title={e.title(r)} onClose={() => setDiscussing(false)} />}
