@@ -49,7 +49,7 @@ describe.skipIf(!URL_)("веб-клиент на стенде: изоляция 
     setConfig({ url: URL_, anonKey: ANON });
     await init();
     setConfig({ url: URL_, anonKey: ANON }); // init читает config.json; в тесте адрес задан явно
-    for (const who of ["a", "a2", "b"]) await createUser(who);
+    for (const who of ["a", "a2", "a3", "b"]) await createUser(who);
   });
 
   it("организация A: создание, список, поиск, правка, карточка", async () => {
@@ -120,5 +120,36 @@ describe.skipIf(!URL_)("веб-клиент на стенде: изоляция 
     const cols = (await call("ws_collections", {})) as { builtin: string | null; count: number }[];
     expect(cols.length).toBeGreaterThan(0);
     await expect(call("run_search", {})).rejects.toMatchObject({ code: "web_unavailable" });
+  });
+
+  it("роль без «Участников» работает со списками; отклонённая запись истории задачи не теряется молча", async () => {
+    await as("a");
+    expect((await direct("a", "POST", "rpc/save_role", { p_workspace: wsA, p_key: "reader", p_name: "Только записи", p_rank: 30, p_permissions: ["records.view", "records.edit"] })).status).toBeLessThan(300);
+    const token = (await direct("a", "POST", "rpc/invite_member", { p_workspace: wsA, p_email: mail("a3"), p_role: "reader" })).body as { token: string };
+    expect((await direct("a3", "POST", "rpc/accept_invitation", { p_token: token.token })).body).toBe(wsA);
+    const task = (await call("ws_save", { entity: "tasks", id: null, fields: { title: "Позвонить", entity_type: "company", entity_id: alpha } })) as CrmRecord;
+    await as("a3");
+    const st = (await call("ws_state", {})) as WsState;
+    expect(st.permissions).not.toContain("members.view");
+    expect(st.members).toEqual([]);
+    expect(names(await list("companies"))).toEqual(["Альфа", "Бета"]);
+    await expect(call("ws_save", { entity: "tasks", id: task.id, fields: { status: "done" } })).rejects.toMatchObject({ code: "history_rejected" });
+    const card = (await call("ws_card", { entity: "tasks", id: task.id })) as { record: CrmRecord };
+    expect(card.record.status).toBe("done");
+  });
+
+  it("порядок коллекций сохраняется на сервере; история этапов сделок доступна отчётам", async () => {
+    await as("a");
+    const before = ((await call("ws_collections", {})) as { id: string }[]).map((c) => c.id);
+    await call("ws_reorder_collections", { ids: [...before].reverse() });
+    expect(((await call("ws_collections", {})) as { id: string }[]).map((c) => c.id)).toEqual([...before].reverse());
+    await call("ws_hide_collection", { id: before[0], hidden: true });
+    expect(((await call("ws_collections", {})) as { id: string }[]).map((c) => c.id)).not.toContain(before[0]);
+    const pipeline = (await list("pipelines")).items[0]!;
+    const stages = (await list("pipeline_stages", { filters: [{ field: "pipeline_id", op: "eq", value: pipeline.id }] })).items;
+    const deal = (await call("ws_save", { entity: "deals", id: null, fields: { title: "Сделка", pipeline_id: pipeline.id, stage_id: stages[0]!.id, company_id: alpha } })) as CrmRecord;
+    await call("ws_save", { entity: "deals", id: deal.id, fields: { stage_id: stages[1]!.id } });
+    const history = (await call("ws_stage_history", {})) as { deal_id: string; to_stage_id: string }[];
+    expect(history.filter((h) => h.deal_id === deal.id).map((h) => h.to_stage_id)).toEqual([stages[0]!.id, stages[1]!.id]);
   });
 });

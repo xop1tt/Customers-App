@@ -107,7 +107,7 @@ async function loadCatalog(force = false): Promise<NonNullable<typeof catalog>> 
     .filter((w) => w.id);
   catalog = { user: s.user.id, workspaces, members: [] };
   const active = activeId(catalog);
-  if (active) catalog.members = await loadMembers(active);
+  if (active) catalog.members = await membersFor(catalog, active);
   return catalog;
 }
 
@@ -115,6 +115,15 @@ function activeId(c: NonNullable<typeof catalog>): string | null {
   const saved = store()?.getItem(activeKey(c.user));
   if (saved && c.workspaces.some((w) => w.id === saved)) return saved;
   return (c.workspaces.find((w) => !w.personal) ?? c.workspaces[0])?.id ?? null;
+}
+
+/** Участники — только для ролей с `members.view`: роль «только записи» без этого права работает со списками CRM. */
+async function membersFor(c: NonNullable<typeof catalog>, ws: string): Promise<WsMember[]> {
+  if (!c.workspaces.find((w) => w.id === ws)?.permissions.includes("members.view")) return [];
+  return loadMembers(ws).catch((e: unknown) => {
+    if (e instanceof WebError && e.code === "forbidden") return [];
+    throw e;
+  });
 }
 
 async function loadMembers(ws: string): Promise<WsMember[]> {
@@ -326,6 +335,10 @@ async function save(table: string, id: string | null, fields: Record<string, unk
   const main = results[0] ?? {};
   if (main.status === "rejected") throw rejected(main);
   emit("workspace-changed");
+  // Сама правка принята, но событие истории могло быть отклонено (например, роль без `records.create`):
+  // об этом говорим, а не теряем молча.
+  const lost = results.slice(1).find((r) => r.status === "rejected");
+  if (lost) throw new WebError(`Изменение сохранено, но запись в историю не добавлена: ${rejected(lost).message}`, "history_rejected");
   const row = await getRow(e.table, rid, ws);
   if (!row) throw new WebError("Запись не найдена.", "not_found");
   return row;
@@ -342,6 +355,34 @@ async function duplicates(table: string, fields: Record<string, unknown>, except
   const p = new URLSearchParams({ select: "*", workspace_id: `eq.${ws}`, deleted_at: "is.null", dedupe_keys: `ov.{${k.map(quote).join(",")}}`, limit: "10" });
   if (except) p.set("id", `neq.${except}`);
   return (await rest<CrmRecord[]>("GET", `${table}?${p}`)).data ?? [];
+}
+
+/** Порядок и скрытие коллекций у пользователя (`collection_user_prefs`, как `push_prefs` в ядре). */
+async function savePrefs(rows: { id: string; position: number; hidden: boolean }[]) {
+  if (!rows.length) return;
+  const { ws, me } = await active();
+  await rest("POST", "collection_user_prefs?on_conflict=collection_id,user_id",
+    rows.map((r) => ({ collection_id: r.id, user_id: me, workspace_id: ws, position: r.position, hidden: r.hidden })),
+    { Prefer: "resolution=merge-duplicates,return=minimal" });
+  emit("workspace-changed");
+}
+
+/** История этапов неудалённых сделок для отчётов воронки — страницами по 1000 (столько отдаёт PostgREST по умолчанию). */
+const HISTORY_PAGE = 1000;
+const HISTORY_MAX = 100_000;
+async function stageHistory(): Promise<Record<string, unknown>[]> {
+  const { ws } = await active();
+  const out: Record<string, unknown>[] = [];
+  for (let offset = 0; offset < HISTORY_MAX; offset += HISTORY_PAGE) {
+    const p = new URLSearchParams({
+      select: "deal_id,from_stage_id,to_stage_id,changed_at,deals!inner(id)", workspace_id: `eq.${ws}`, "deals.deleted_at": "is.null",
+      order: "changed_at.asc,server_seq.asc,id.asc", limit: String(HISTORY_PAGE), offset: String(offset),
+    });
+    const rows = (await rest<Record<string, unknown>[]>("GET", `deal_stage_history?${p}`)).data ?? [];
+    for (const { deals: _d, ...r } of rows) out.push(r);
+    if (rows.length < HISTORY_PAGE) break;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- команды
@@ -421,7 +462,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
       const id = a(args, "id");
       if (!c.workspaces.some((w) => w.id === id)) throw new WebError("Такого Workspace нет в списке.", "not_found");
       store()?.setItem(activeKey(c.user), id);
-      c.members = await loadMembers(id);
+      c.members = await membersFor(c, id);
       emit("workspace-changed", { workspace: id });
       return wsState();
     }
@@ -431,7 +472,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
       const id = await rpc<string>("create_workspace", { p_name: name });
       const c = await loadCatalog(true);
       store()?.setItem(activeKey(c.user), String(id));
-      c.members = await loadMembers(String(id));
+      c.members = await membersFor(c, String(id));
       emit("workspace-changed", { workspace: id });
       return wsState();
     }
@@ -451,15 +492,19 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
       return collections();
     case "ws_collection_items":
       return collectionItems(a(args, "id"), (args.query as WsQuery | null) ?? {});
-    case "ws_stage_history": {
-      // Для отчётов воронки. Полная история по всем сделкам — до 5000 смен этапов; агрегаты на сервере — пакет W2.
-      const { ws } = await active();
-      const p = new URLSearchParams({
-        select: "deal_id,from_stage_id,to_stage_id,changed_at,deals!inner(id)", workspace_id: `eq.${ws}`, "deals.deleted_at": "is.null",
-        order: "changed_at.asc,server_seq.asc", limit: "5000",
-      });
-      const rows = (await rest<Record<string, unknown>[]>("GET", `deal_stage_history?${p}`)).data ?? [];
-      return rows.map(({ deals: _d, ...r }) => r);
+    case "ws_stage_history":
+      return stageHistory();
+    case "ws_reorder_collections": {
+      const ids = Array.isArray(args.ids) ? (args.ids as unknown[]).map(String) : [];
+      await savePrefs(ids.map((id, i) => ({ id, position: i + 1, hidden: false })));
+      return null;
+    }
+    case "ws_hide_collection": {
+      const id = a(args, "id");
+      const { ws, me } = await active();
+      const cur = (await rest<{ position: number }[]>("GET", `collection_user_prefs?select=position&workspace_id=eq.${ws}&user_id=eq.${me}&collection_id=eq.${encodeURIComponent(id)}`)).data;
+      await savePrefs([{ id, position: cur?.[0]?.position ?? 0, hidden: Boolean(args.hidden) }]);
+      return null;
     }
     case "ws_conflicts":
       return { conflicts: [], rejected: [] };
