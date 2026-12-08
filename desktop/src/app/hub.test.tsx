@@ -112,12 +112,12 @@ describe("чат Ai", () => {
     await openChat("safe");
     const id = getState().snap.leads[0]!.id;
     const count = getState().snap.leads.length;
-    script([{ name: "set_setting", args: { key: "compactRows", value: true } }, { name: "delete_leads", args: { ids: [id] } }], "Не стал удалять.");
+    script([{ name: "set_setting", args: { key: "fontScale", value: 1.2 } }, { name: "delete_leads", args: { ids: [id] } }], "Не стал удалять.");
     await send("Включи компактный вид и удали первый лид");
     const del = await screen.findByRole("group", { name: "Действие: УДАЛИТЬ лидов: 1" });
     expect(within(del).getByText("Удаление")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Настройка «compactRows»/ })).toHaveTextContent("Выполнено");
-    expect(getState().device.compactRows).toBe(true);
+    expect(screen.getByRole("group", { name: /Настройка «fontScale»/ })).toHaveTextContent("Выполнено");
+    expect(getState().device.fontScale).toBe(1.2);
     fireEvent.click(within(del).getByRole("button", { name: "Отклонить" }));
     expect(await screen.findByText("Не стал удалять.")).toBeInTheDocument();
     expect(getState().snap.leads).toHaveLength(count);

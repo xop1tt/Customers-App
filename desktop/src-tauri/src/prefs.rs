@@ -16,6 +16,11 @@ pub const DEFAULT_CHECK_HOURS: u32 = 24;
 pub const DEFAULT_LIGHT_THRESHOLD: u32 = 20;
 
 /// Группы боковой панели, которые можно свернуть.
+/// Элементы интерфейса, цвет которых настраивается отдельно (ADR-103). Иконки — поле `accent`.
+pub const ACCENT_PARTS: [&str; 4] = ["buttons", "controls", "selection", "links"];
+/// Размеры шрифтов: мельче, стандартный, крупнее, ещё крупнее, крупный.
+pub const FONT_SCALES: [f64; 5] = [0.9, 1.0, 1.1, 1.2, 1.3];
+
 pub const SIDEBAR_GROUPS: [&str; 6] = ["crm", "collections", "sources", "scores", "work", "team"];
 
 /// Цвет вида #RRGGBB (в верхнем регистре) или None.
@@ -31,8 +36,12 @@ pub const MIN_AUTO_SEARCH_MINUTES: u32 = 120;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DevicePrefs {
-    /// Свой акцентный цвет (#RRGGBB) или None — цвет по умолчанию.
+    /// Свой акцентный цвет (#RRGGBB) или None — цвет по умолчанию. С ADR-103 — цвет иконок.
     pub accent: Option<String>,
+    /// Свои цвета отдельных элементов интерфейса (`ACCENT_PARTS` → #RRGGBB); нет ключа — стандартный цвет.
+    pub accent_parts: std::collections::BTreeMap<String, String>,
+    /// Размер шрифтов относительно стандартного, 0.85–1.3 (одно из `FONT_SCALES`).
+    pub font_scale: f64,
     /// Тема: "system" (как в системе), "dark" или "light".
     pub theme: String,
     /// Язык интерфейса: "system", "ru" или "en".
@@ -87,6 +96,8 @@ impl Default for DevicePrefs {
     fn default() -> Self {
         Self {
             accent: None,
+            accent_parts: Default::default(),
+            font_scale: 1.0,
             theme: "system".into(),
             language: "system".into(),
             ui_scale: 1.0,
@@ -132,6 +143,15 @@ impl DevicePrefs {
     /// Приводит значения к допустимым границам.
     pub fn normalize(&mut self) {
         self.accent = self.accent.as_deref().and_then(normalize_color);
+        // Только известные элементы и правильные цвета.
+        self.accent_parts = std::mem::take(&mut self.accent_parts)
+            .into_iter()
+            .filter(|(k, _)| ACCENT_PARTS.contains(&k.as_str()))
+            .filter_map(|(k, v)| normalize_color(&v).map(|c| (k, c)))
+            .collect();
+        // Неизвестное значение — ближайший размер из списка.
+        let fs = if self.font_scale.is_finite() { self.font_scale } else { 1.0 };
+        self.font_scale = FONT_SCALES.iter().copied().min_by(|a, b| (a - fs).abs().total_cmp(&(b - fs).abs())).unwrap_or(1.0);
         // Windows-версия писала «Dark»/«Light» с заглавной буквы.
         self.theme = self.theme.to_lowercase();
         if !["system", "dark", "light"].contains(&self.theme.as_str()) {
@@ -491,6 +511,20 @@ mod tests {
         assert_eq!(again.value, p.value, "сохранено на диск");
         assert!(!path.with_extension("json.tmp").exists());
         assert_eq!(p.to_json()["navWidth"], 420.0);
+    }
+
+    #[test]
+    fn accent_parts_and_font_scale_are_normalized() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = PrefsFile::<DevicePrefs>::load(&dir.path().join("device.json"));
+        assert!(p.value.accent_parts.is_empty());
+        assert_eq!(p.value.font_scale, 1.0);
+        assert!(p.patch(&json!({"accentParts": {"buttons": "12ab34", "links": "плохой", "charts": "#ffffff"}, "fontScale": 1.17})));
+        assert_eq!(p.value.accent_parts.len(), 1, "неизвестный элемент и неверный цвет отброшены");
+        assert_eq!(p.value.accent_parts["buttons"], "#12AB34");
+        assert_eq!(p.value.font_scale, 1.2, "ближайший размер из списка");
+        assert!(p.patch(&json!({"fontScale": 9.0})));
+        assert_eq!(p.value.font_scale, 1.3);
     }
 
     #[test]

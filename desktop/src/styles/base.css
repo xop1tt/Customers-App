@@ -21,11 +21,11 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: default; }
 input, textarea, .selectable, .selectable * { user-select: text; -webkit-user-select: text; }
-a { color: var(--accent); text-decoration: none; cursor: pointer; }
-a:hover { color: var(--accent-hover); text-decoration: underline; }
+a { color: var(--accent-link); text-decoration: none; cursor: pointer; }
+a:hover { color: var(--accent-link-hover); text-decoration: underline; }
 /* Ссылка-действие: настоящая кнопка, доступна с клавиатуры (F-37). */
-button.link { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: inherit; text-decoration: none; cursor: pointer; }
-button.link:hover { color: var(--accent-hover); text-decoration: underline; }
+button.link { display: inline; padding: 0; border: 0; background: none; color: var(--accent-link); font: inherit; text-align: inherit; text-decoration: none; cursor: pointer; }
+button.link:hover { color: var(--accent-link-hover); text-decoration: underline; }
 h1, h2, h3, h4, p { margin: 0; }
 h1 { font-size: var(--fs-xxl); font-weight: 650; letter-spacing: -0.02em; }
 h2 { font-size: var(--fs-xl); font-weight: 620; letter-spacing: -0.015em; }
