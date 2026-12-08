@@ -1,5 +1,5 @@
 // «Коннекторы» (прежде «Интеграции» и «Маркетплейс»): каталог только из одобренных коннекторов сторонних компаний, установленные в Workspace,
-// вкладка «На проверке» (заявки и проверка), «Для разработчиков» (проверка компании и подача коннекторов).
+// «Для разработчиков» (проверка компании, подача коннекторов и их статусы) и «Модерация» (только модераторам платформы).
 // Коннектор работает по манифесту: кнопки в карточках CRM и события на сервер разработчика, без чужого кода. Процесс — как у каталогов
 // приложений Slack, Notion, Discord, ChatGPT: проверенная компания → описание и права → автоматическая проверка → модерация → каталог (ADR-083).
 
@@ -27,10 +27,19 @@ export function Marketplace() {
   const [openApp, setOpenApp] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [unread, setUnread] = useState(0);
+  const [pending, setPending] = useState(0);
   useEffect(() => {
     if (!page || !cloud) return;
     void api.wsMarket<boolean>("market_is_moderator").then(setModerator, () => setModerator(false));
   }, [page, cloud]);
+  // Счётчик заявок у пункта «Модерация»: компании и версии коннекторов, ждущие решения.
+  useEffect(() => {
+    if (!cloud || !moderator || page === null) { setPending(0); return; }
+    void Promise.all([
+      api.wsMarket<unknown[]>("market_review_queue").then((q) => q.length, () => 0),
+      api.wsMarket<unknown[]>("market_company_queue").then((q) => q.length, () => 0),
+    ]).then(([a, b]) => setPending(a + b));
+  }, [page, cloud, moderator]);
   // Непрочитанные решения модераторов по моим коннекторам и компании (ADR-095). Старый сервер — без счётчика.
   useEffect(() => {
     if (!cloud || page === null) return;
@@ -43,13 +52,15 @@ export function Marketplace() {
     return () => document.removeEventListener("keydown", key);
   }, [page]);
   if (!page) return null;
+  // «Модерация» без прав модератора не открывается (адрес мог остаться от прежнего входа).
+  const shown: MarketPage = page === "moderation" && !moderator ? "developer" : page;
   const go = (p: MarketPage, cat: MarketCategory | null = null) => { setOpenApp(null); setCategory(cat); openMarket(p); };
-  const titles: Record<MarketPage, string> = { catalog: "Каталог", installed: "Установленные", review: "На проверке", developer: "Для разработчиков" };
+  const titles: Record<MarketPage, string> = { catalog: "Каталог", installed: "Установленные", developer: "Для разработчиков", moderation: "Модерация" };
   const items: { id: MarketPage; icon: string }[] = [
     { id: "catalog", icon: "store" },
     { id: "installed", icon: "check" },
-    { id: "review", icon: "shield" },
     { id: "developer", icon: "edit" },
+    ...(moderator ? [{ id: "moderation" as const, icon: "shield" }] : []),
   ];
 
   return createPortal(
@@ -60,11 +71,12 @@ export function Marketplace() {
           <div className="settings-cat">
             {items.map((x) => (
               <div key={x.id} className="settings-item">
-                <button type="button" className={`nav-item${page === x.id && !(x.id === "catalog" && category) ? " active" : ""}`} aria-current={page === x.id ? "page" : undefined} onClick={() => go(x.id)}>
+                <button type="button" className={`nav-item${shown === x.id && !(x.id === "catalog" && category) ? " active" : ""}`} aria-current={shown === x.id ? "page" : undefined} onClick={() => go(x.id)}>
                   <Icon name={x.icon} size={16} /><span className="grow ellipsis" style={{ textAlign: "left" }}>{titles[x.id]}</span>
-                  {x.id === "review" && unread > 0 && <span className="nav-count accent" aria-hidden title={`Новых решений: ${unread}`}>{unread}</span>}
+                  {x.id === "developer" && unread > 0 && <span className="nav-count accent" aria-hidden title={`Новых решений: ${unread}`}>{unread}</span>}
+                  {x.id === "moderation" && pending > 0 && <span className="nav-count accent" aria-hidden title={`Ждут решения: ${pending}`}>{pending}</span>}
                 </button>
-                {x.id === "catalog" && page === "catalog" && (
+                {x.id === "catalog" && shown === "catalog" && (
                   <div className="settings-subs" role="group" aria-label="Категории">
                     {CATEGORIES.map((c) => (
                       <button key={c} type="button" className={`nav-sub${category === c ? " active" : ""}`} aria-current={category === c ? "true" : undefined} onClick={() => go("catalog", category === c ? null : c)}>{CATEGORY_TEXT[c]}</button>
@@ -77,7 +89,7 @@ export function Marketplace() {
         </nav>
         <div className="settings-main">
           <header className="settings-head">
-            <h2>{titles[page]}{page === "catalog" && category && <span className="settings-crumb"> / {CATEGORY_TEXT[category]}</span>}</h2>
+            <h2>{titles[shown]}{shown === "catalog" && category && <span className="settings-crumb"> / {CATEGORY_TEXT[category]}</span>}</h2>
             <span className="grow" />
             <IconButton icon="x" tip="Закрыть (Esc)" onClick={closeMarket} />
           </header>
@@ -87,14 +99,14 @@ export function Marketplace() {
                 <EmptyState icon="store" title="Коннекторы доступны в облачной учётной записи">Войдите в облачную учётную запись, чтобы устанавливать коннекторы компаний и отправлять свои на проверку.</EmptyState>
               ) : openApp ? (
                 <AppPage id={openApp} onBack={() => setOpenApp(null)} onChanged={() => setVersion((v) => v + 1)} />
-              ) : page === "catalog" ? (
+              ) : shown === "catalog" ? (
                 <Catalog key={`c-${version}`} category={category} onOpen={setOpenApp} />
-              ) : page === "installed" ? (
+              ) : shown === "installed" ? (
                 <Installed key={`i-${version}`} onOpen={setOpenApp} />
-              ) : page === "review" ? (
-                <Review moderator={moderator} onGoDeveloper={() => go("developer")} onSeen={() => setUnread(0)} />
+              ) : shown === "moderation" ? (
+                <ModerationQueues onChanged={(n) => setPending(n)} />
               ) : (
-                <Developer onGoReview={() => go("review")} />
+                <Developer onSeen={() => setUnread(0)} />
               )}
             </div>
           </div>
@@ -406,10 +418,12 @@ const EXAMPLE: MarketManifest = {
   actions: [{ id: "open", label: "Открыть в сервисе", entity: "company", url: "https://example.com/company/{id}?name={title}" }],
 };
 
-function Developer({ onGoReview }: { onGoReview: () => void }) {
+function Developer({ onSeen }: { onSeen: () => void }) {
   const { company, unavailable, reload } = useCompany();
   const [apps, setApps] = useState<MarketApp[] | null>(null);
+  const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
   const [editing, setEditing] = useState<MarketApp | "new" | null>(null);
+  const [resume, setResume] = useState<Draft | null>(null);
   const [verifying, setVerifying] = useState(false);
   const load = () => void api.wsMarket<MarketApp[]>("market_my_apps").then(setApps, () => setApps([]));
   useEffect(load, []);
@@ -420,10 +434,11 @@ function Developer({ onGoReview }: { onGoReview: () => void }) {
       <div className="market-hero">
         <div className="col" style={{ gap: 4 }}>
           <h2>Опубликуйте свой коннектор</h2>
-          <span className="faint">Путь такой же, как в каталогах Slack, Notion или Discord: проверка компании, описание и манифест с правами, автоматическая проверка качества, затем модератор. Каждую версию проверяют отдельно.</span>
+          <span className="faint">Путь такой же, как в каталогах Slack, Notion или Discord: проверка компании, описание и манифест с правами, автоматическая проверка качества, затем модератор. Каждую версию проверяют отдельно, статус виден ниже.</span>
         </div>
         <Button variant="primary" icon="plus" disabled={!verified} onClick={() => setEditing("new")}>Новый коннектор</Button>
       </div>
+      <Decisions onSeen={onSeen} />
       <section className="market-fact" aria-label="Проверка компании">
         <h4>1. Проверка компании</h4>
         {unavailable ? <Notice tone="warn">{unavailable}</Notice> : !company ? <Spinner /> : (
@@ -433,32 +448,45 @@ function Developer({ onGoReview }: { onGoReview: () => void }) {
               {st && <Tag tone={st.tone} icon={company.status === "verified" ? "check" : undefined}>{st.text}</Tag>}
             </div>
             {company.status === "verified" && <span className="faint">Можно отправлять коннекторы на проверку.</span>}
-            {company.status === "submitted" && <span className="faint">Модератор рассмотрит заявку, обычно в течение рабочего дня. Статус виден на вкладке «На проверке».</span>}
+            {company.status === "submitted" && <span className="faint">Модератор рассмотрит заявку, обычно в течение рабочего дня. Решение появится на этой вкладке.</span>}
             {company.status === "rejected" && <span className="faint">Модератор: {company.note}</span>}
             {company.status === "none" && <span className="faint">Пока компания не проверена, отправить коннектор нельзя.</span>}
             {(company.status === "none" || company.status === "rejected") && <div><Button icon="shield" onClick={() => setVerifying(true)}>{company.status === "none" ? "Пройти проверку компании" : "Подать заявку снова"}</Button></div>}
-            {company.status === "submitted" && <div><Button variant="ghost" onClick={onGoReview}>Открыть «На проверке»</Button></div>}
           </div>
         )}
       </section>
       <h3>2. Мои коннекторы</h3>
-      {apps === null ? <div className="center-fill"><Spinner /></div> : apps.length === 0 ? (
+      {apps === null ? <div className="center-fill"><Spinner /></div> : apps.length === 0 && drafts.length === 0 ? (
         <EmptyState icon="edit" title="У вас пока нет коннекторов">{verified ? "Нажмите «Новый коннектор», заполните описание и отправьте на проверку." : "Сначала пройдите проверку компании."}</EmptyState>
       ) : (
         <ul className="market-list" aria-label="Мои коннекторы">
+          {drafts.map((d) => (
+            <li key={d.id} className="market-row">
+              <span className="market-icon" aria-hidden>{d.form.icon}</span>
+              <span className="col grow" style={{ gap: 3, minWidth: 0 }}>
+                <span className="row" style={{ gap: 6 }}><span className="market-name ellipsis">{d.form.name || "Без названия"}</span><Tag>{d.form.version}: Черновик</Tag></span>
+                <span className="faint">Сохранён на этом компьютере {dateOnly(d.saved)}</span>
+              </span>
+              {verified && <Button small onClick={() => setResume(d)}>Продолжить</Button>}
+              <Button small variant="ghost" icon="trash" aria-label={`Удалить черновик ${d.form.name}`} onClick={() => { const next = drafts.filter((x) => x.id !== d.id); storeDrafts(next); setDrafts(next); }} />
+            </li>
+          ))}
           {apps.map((a) => {
             const last = a.versions?.[0];
+            const open = last && last.status !== "approved" && last.status !== "superseded" ? last : null;
             return (
               <li key={a.id} className="market-row">
                 <span className="market-icon" aria-hidden>{a.icon}</span>
                 <span className="col grow" style={{ gap: 3, minWidth: 0 }}>
-                  <span className="row" style={{ gap: 6 }}>
+                  <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                     <span className="market-name ellipsis">{a.name}</span>
                     {a.status === "listed" && <Tag tone="green">В каталоге · {a.version}</Tag>}
                     {a.status === "suspended" && <Tag tone="red">Снят модератором</Tag>}
-                    {last && last.status !== "approved" && last.status !== "superseded" && <Tag tone={STATUS_TEXT[last.status]!.tone}>{last.version}: {STATUS_TEXT[last.status]!.text}</Tag>}
+                    {open && <Tag tone={STATUS_TEXT[open.status]!.tone}>{open.version}: {STATUS_TEXT[open.status]!.text}</Tag>}
+                    {open && <ChecksSummary checks={versionChecks(a, open)} />}
                   </span>
-                  {last?.review_note && <span className="faint">Модератор: {last.review_note}</span>}
+                  {open && <span className="faint">Подана {dateOnly(open.created_at)}</span>}
+                  {open?.review_note && <span className="faint">Модератор: {open.review_note}</span>}
                   {a.status_note && <span className="faint">Модератор: {a.status_note}</span>}
                   <span className="faint">Установок: {a.installs}</span>
                 </span>
@@ -473,7 +501,8 @@ function Developer({ onGoReview }: { onGoReview: () => void }) {
         <div className="faint">Манифест описывает кнопки в карточках (ссылки с {"{id}"}, {"{type}"}, {"{workspace_id}"} и, при праве crm.read, {"{title}"}) и события. События приходят POST-запросом с заголовком X-Customers-Signature: sha256=HMAC тела по секрету установки. Секрет приходит в событии app.installed.</div>
       </section>
       {verifying && company && <CompanyDialog initial={company} onClose={() => setVerifying(false)} onDone={() => { setVerifying(false); reload(); }} />}
-      {editing && company && <SubmitDialog app={editing === "new" ? null : editing} company={company} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
+      {editing && company && <SubmitDialog app={editing === "new" ? null : editing} company={company} onClose={() => { setEditing(null); setDrafts(loadDrafts()); }} onDone={() => { setEditing(null); setDrafts(loadDrafts()); load(); }} />}
+      {resume && company && <SubmitDialog app={null} company={company} draft={resume} onClose={() => { setResume(null); setDrafts(loadDrafts()); }} onDone={() => { setResume(null); setDrafts(loadDrafts()); load(); }} />}
     </div>
   );
 }
@@ -507,7 +536,7 @@ export function SubmitDialog({ app, company, draft, onClose, onDone }: { app: Ma
     setBusy(false);
     if (r) {
       if (draft) storeDrafts(loadDrafts().filter((d) => d.id !== draft.id));
-      toast("Отправлено на проверку. Результат появится на вкладке «На проверке».", "success");
+      toast("Отправлено на проверку. Статус виден на вкладке «Для разработчиков».", "success");
       onDone();
     }
   };
@@ -547,7 +576,7 @@ export function SubmitDialog({ app, company, draft, onClose, onDone }: { app: Ma
   );
 }
 
-// ---------------------------------------------------------------- на проверке
+// ---------------------------------------------------------------- решения и модерация
 
 /** Отчёт автопроверки версии: сохранённый сервером при подаче (ADR-095), у прежних версий — правила приложения. */
 const versionChecks = (a: MarketApp, v: MarketVersion): Check[] => (v.checks?.length ? v.checks : checksOf(a, v.manifest, v.version));
@@ -587,84 +616,26 @@ function Decisions({ onSeen }: { onSeen: () => void }) {
   );
 }
 
-function Review({ moderator, onGoDeveloper, onSeen }: { moderator: boolean; onGoDeveloper: () => void; onSeen: () => void }) {
-  const { company } = useCompany();
-  const [mine, setMine] = useState<MarketApp[] | null>(null);
-  const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
-  const [resume, setResume] = useState<Draft | null>(null);
-  const load = () => void api.wsMarket<MarketApp[]>("market_my_apps").then(setMine, () => setMine([]));
-  useEffect(load, []);
-  const rows = (mine ?? []).flatMap((a) => (a.versions ?? []).filter((v) => v.status === "pending" || v.status === "rejected").map((v) => ({ a, v })));
-  return (
-    <div className="col" style={{ gap: 16, alignItems: "stretch" }}>
-      <div className="market-hero">
-        <div className="col" style={{ gap: 4 }}>
-          <h2>Заявки на проверку</h2>
-          <span className="faint">Состояния заявки: черновик → отправлена → одобрена или отклонена. Одобренные версии попадают в каталог.</span>
-        </div>
-      </div>
-      <Decisions onSeen={onSeen} />
-      {company && company.status !== "verified" && (
-        <Notice tone={company.status === "rejected" ? "warn" : "info"}>
-          Компания: {COMPANY_TEXT[company.status].text.toLowerCase()}. {company.status === "submitted" ? "Коннекторы можно отправить после проверки." : <button type="button" className="link-btn" onClick={onGoDeveloper}>Перейти к проверке компании</button>}
-        </Notice>
-      )}
-      <h3>Мои заявки</h3>
-      {mine === null ? <div className="center-fill"><Spinner /></div> : rows.length === 0 && drafts.length === 0 ? (
-        <div className="faint">Заявок нет. Новый коннектор отправляется на вкладке «Для разработчиков».</div>
-      ) : (
-        <ul className="market-list" aria-label="Мои заявки">
-          {drafts.map((d) => (
-            <li key={d.id} className="market-row">
-              <span className="market-icon" aria-hidden>{d.form.icon}</span>
-              <span className="col grow" style={{ gap: 3, minWidth: 0 }}>
-                <span className="row" style={{ gap: 6 }}><span className="market-name ellipsis">{d.form.name || "Без названия"}</span><Tag>{d.form.version}: Черновик</Tag></span>
-                <span className="faint">Сохранён на этом компьютере {dateOnly(d.saved)}</span>
-              </span>
-              {company?.status === "verified" && <Button small onClick={() => setResume(d)}>Продолжить</Button>}
-              <Button small variant="ghost" icon="trash" aria-label={`Удалить черновик ${d.form.name}`} onClick={() => { const next = drafts.filter((x) => x.id !== d.id); storeDrafts(next); setDrafts(next); }} />
-            </li>
-          ))}
-          {rows.map(({ a, v }) => (
-            <li key={v.id} className="market-review">
-              <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-                <span className="market-icon" aria-hidden>{a.icon}</span>
-                <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
-                  <span className="row" style={{ gap: 6 }}><span className="market-name">{a.name}</span><Tag tone={STATUS_TEXT[v.status]!.tone}>{v.version}: {STATUS_TEXT[v.status]!.text}</Tag><ChecksSummary checks={versionChecks(a, v)} /></span>
-                  <span className="faint">Подана {dateOnly(v.created_at)}</span>
-                  {v.review_note && <span>Модератор: {v.review_note}</span>}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {moderator && <ModerationQueues />}
-      {resume && company && <SubmitDialog app={null} company={company} draft={resume} onClose={() => setResume(null)} onDone={() => { setResume(null); setDrafts(loadDrafts()); load(); }} />}
-    </div>
-  );
-}
-
 type ModTab = "queues" | "suspended" | "journal" | "moderators";
 
 /** Модерация (только модераторам платформы; права проверяет сервер, ADR-095): очереди, снятые с каталога, журнал, модераторы. */
-function ModerationQueues() {
+function ModerationQueues({ onChanged }: { onChanged: (pending: number) => void }) {
   const [tab, setTab] = useState<ModTab>("queues");
   return (
     <section className="col" style={{ gap: 16, alignItems: "stretch" }} aria-label="Модерация">
-      <h3>Модерация</h3>
+      <span className="faint">Заявки компаний и коннекторов сторонних разработчиков. Опубликовать можно только после автопроверки и проверки компании; отказ требует причины, её увидит разработчик.</span>
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: "queues", label: "Заявки", icon: "shield" },
         { id: "suspended", label: "Снятые с каталога", icon: "ban" },
         { id: "journal", label: "Журнал решений", icon: "history" },
         { id: "moderators", label: "Модераторы", icon: "users" },
       ]} />
-      {tab === "queues" ? <Queues /> : tab === "suspended" ? <Suspended /> : tab === "journal" ? <Journal /> : <Moderators />}
+      {tab === "queues" ? <Queues onChanged={onChanged} /> : tab === "suspended" ? <Suspended /> : tab === "journal" ? <Journal /> : <Moderators />}
     </section>
   );
 }
 
-function Queues() {
+function Queues({ onChanged }: { onChanged: (pending: number) => void }) {
   const [queue, setQueue] = useState<MarketReview[] | null>(null);
   const [companies, setCompanies] = useState<MarketCompanyReview[] | null>(null);
   const [rejecting, setRejecting] = useState<MarketReview | null>(null);
@@ -676,6 +647,7 @@ function Queues() {
     void api.wsMarket<MarketCompanyReview[]>("market_company_queue").then(setCompanies, () => setCompanies([]));
   };
   useEffect(load, []);
+  useEffect(() => { if (queue && companies) onChanged(queue.length + companies.length); }, [queue, companies]);
   const approve = async (r: MarketReview) => {
     if (!(await confirmDialog({ title: `Опубликовать «${r.app.name}» ${r.version}?`, message: "Версия появится в каталоге. Уже установленные копии обновят владельцы рабочего пространства. Решение попадёт в журнал, разработчик получит уведомление.", confirm: "Опубликовать" }))) return;
     if ((await attempt(() => api.wsMarket("market_review", { version: r.version_id, approve: true }))) !== undefined) { load(); reload(); }
