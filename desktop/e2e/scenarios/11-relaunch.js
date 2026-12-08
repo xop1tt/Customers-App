@@ -40,7 +40,9 @@
     await sleep(300);
     await waitFor(async () => !(await core("search_status")).running, "поиск завершился", { timeout: 90000, interval: 400 });
     eq((await core("snapshot")).leads.length, snap.leads.length, "лидов после поиска на новом запуске");
-  }, opts);
+    // Лиды сверяются с подменённым сервером: в прогоне с настоящей сетью поиск приносит настоящие заказы,
+    // поэтому там сценарий пропускается (в каждом PR он идёт с подменой).
+  }, { ...opts, mockOnly: true });
 
   scenario("relaunch-ui", "Перезапуск: разделы CRM и поиска открываются на сохранённых данных", async () => {
     for (const [module, section, text] of [["CRM", "Сделки", golden("crm").deal.title], ["CRM", "Все клиенты", golden("crm").company.name], ["Поиск клиентов", "Все лиды", golden("search").leads[0].title]]) {

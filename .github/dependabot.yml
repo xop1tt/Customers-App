@@ -8,10 +8,16 @@ version: 2
 # Группы tauri и «хранилище и криптография» никогда не сливаются автоматически (политика в workflows/dependabot-automerge.yml).
 # Major-обновления вне групп приходят отдельными PR и тоже сливаются только вручную.
 # Security-обновления Dependabot открывает сразу, вне расписания и вне лимита открытых PR; в них действуют те же обязательные проверки.
+#
+# Частота: npm и Cargo — раз в неделю (много зависимостей, исправления выходят часто), Actions и pip — раз в месяц
+# (зависимостей мало, это инструменты CI и тестов). Уязвимости закрываются security-обновлениями сразу, без расписания.
+# cooldown: новая версия предлагается только через несколько дней после выхода. За это время обычно находят
+# сломанные или вредоносные релизы (атаки на цепочку поставок). На security-обновления cooldown не действует.
 updates:
   - package-ecosystem: github-actions   # обновляет закреплённые SHA действий и комментарии с версиями
     directory: /
-    schedule: {interval: weekly, day: monday, time: "06:00", timezone: Europe/Moscow}
+    schedule: {interval: monthly, time: "06:00", timezone: Europe/Moscow}
+    cooldown: {default-days: 5, semver-patch-days: 3, semver-minor-days: 7, semver-major-days: 14}
     open-pull-requests-limit: 5
     labels: [dependencies]
     commit-message: {prefix: "ci", include: scope}
@@ -22,6 +28,7 @@ updates:
   - package-ecosystem: npm   # интерфейс приложения (desktop/)
     directory: /desktop
     schedule: {interval: weekly, day: monday, time: "06:00", timezone: Europe/Moscow}
+    cooldown: {default-days: 5, semver-patch-days: 3, semver-minor-days: 7, semver-major-days: 14}
     open-pull-requests-limit: 5
     labels: [dependencies]
     commit-message: {prefix: "deps(npm)", prefix-development: "deps(npm-dev)", include: scope}
@@ -37,6 +44,7 @@ updates:
   - package-ecosystem: cargo   # ядро приложения (desktop/src-tauri)
     directory: /desktop/src-tauri
     schedule: {interval: weekly, day: monday, time: "06:00", timezone: Europe/Moscow}
+    cooldown: {default-days: 5, semver-patch-days: 3, semver-minor-days: 7, semver-major-days: 14}
     open-pull-requests-limit: 5
     labels: [dependencies]
     commit-message: {prefix: "deps(cargo)", include: scope}
@@ -48,7 +56,8 @@ updates:
 
   - package-ecosystem: pip   # Python-часть: requirements*.txt в корне и тесты сервера
     directories: [/, /supabase/tests]
-    schedule: {interval: weekly, day: monday, time: "06:00", timezone: Europe/Moscow}
+    schedule: {interval: monthly, time: "06:00", timezone: Europe/Moscow}
+    cooldown: {default-days: 5, semver-patch-days: 3, semver-minor-days: 7, semver-major-days: 14}
     open-pull-requests-limit: 3
     labels: [dependencies]
     commit-message: {prefix: "deps(pip)", include: scope}
