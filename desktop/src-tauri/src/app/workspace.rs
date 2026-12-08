@@ -862,10 +862,16 @@ impl Core {
             .await
             .map_err(cloud_err)?;
         let catalog = sync::select(&cloud, "permissions?select=key,description&order=key").await.map_err(cloud_err)?;
-        // Видимость записей роли в этом Workspace (ADR-096); сервер без отделов — у всех ролей «всё».
-        let scopes = sync::select(&cloud, &format!("role_scopes?workspace_id=eq.{}&select=role_id,scope", active.id)).await.unwrap_or(Value::Null);
-        let scope_of =
-            |id: &Value| scopes.as_array().and_then(|a| a.iter().find(|s| &s["role_id"] == id)).and_then(|s| s["scope"].as_str()).unwrap_or("all").to_string();
+        // Видимость записей роли в этом Workspace (ADR-096). Нет строки — видимость ещё не выбиралась: `scope: null`,
+        // интерфейс покажет умолчание по роли (lib/roleScope.ts), а владелец или администратор его сохранит.
+        // Чтение не удалось (сеть, старый сервер без отделов) — `scopesLoaded: false`: интерфейс не должен принимать
+        // роли за невыбранные и записывать умолчания поверх сохранённой видимости.
+        let scopes_read = sync::select(&cloud, &format!("role_scopes?workspace_id=eq.{}&select=role_id,scope", active.id)).await;
+        let scopes_loaded = scopes_read.is_ok();
+        let scopes = scopes_read.unwrap_or(Value::Null);
+        let scope_of = |id: &Value| -> Value {
+            scopes.as_array().and_then(|a| a.iter().find(|s| &s["role_id"] == id)).and_then(|s| s["scope"].as_str()).map_or(Value::Null, |v| json!(v))
+        };
         // Своя роль с тем же ключом заменяет системный шаблон.
         let mut by_key: std::collections::BTreeMap<String, Value> = Default::default();
         for r in roles.as_array().cloned().unwrap_or_default() {
@@ -881,7 +887,7 @@ impl Core {
         }
         let mut list: Vec<Value> = by_key.into_values().collect();
         list.sort_by_key(|r| std::cmp::Reverse(r["rank"].as_i64().unwrap_or(0)));
-        Ok(json!({"roles": list, "catalog": catalog}))
+        Ok(json!({"roles": list, "catalog": catalog, "scopesLoaded": scopes_loaded}))
     }
 
     pub async fn ws_save_role(self: &Arc<Self>, key: &str, name: &str, rank: i64, permissions: Vec<String>) -> CmdResult<Value> {
@@ -898,9 +904,15 @@ impl Core {
     }
 
     /// Какие записи видит роль: all, department, own (ADR-096).
+    /// Менять видимость могут только владелец и администратор, даже если своей роли выдано «Создавать и менять свои роли».
     pub async fn ws_set_role_scope(self: &Arc<Self>, key: &str, scope: &str) -> CmdResult<Value> {
         if !matches!(scope, "all" | "department" | "own") {
             return Err(CmdError::msg("Видимость — «все записи», «свой отдел» или «только свои»."));
+        }
+        let s = self.require()?;
+        let role = self.ws_catalog(&s)?.active_info().map(|w| w.role.clone()).unwrap_or_default();
+        if !can_set_role_scope(&role) {
+            return Err(CmdError::msg("Видимость записей ролей меняют только владелец и администратор."));
         }
         self.ws_rpc("set_role_scope", json!({"p_key": key, "p_scope": scope}), true).await?;
         self.ws_roles().await
@@ -1885,5 +1897,24 @@ mod team_tests {
         assert_eq!(a[7].0, "Вера передаёт вам запись");
         assert_eq!(a.len(), 8, "упоминание в чате уже показано как сообщение");
         assert!(chat_alerts(&json!([]), &[]).is_empty());
+    }
+}
+
+/// Видимость записей ролей (ADR-096) меняют только владелец и администратор.
+pub(crate) fn can_set_role_scope(role: &str) -> bool {
+    matches!(role, "owner" | "admin")
+}
+
+#[cfg(test)]
+mod role_scope_tests {
+    use super::can_set_role_scope;
+
+    #[test]
+    fn only_owner_and_admin_change_role_visibility() {
+        assert!(can_set_role_scope("owner"));
+        assert!(can_set_role_scope("admin"));
+        for role in ["manager", "employee", "viewer", "custom-head", ""] {
+            assert!(!can_set_role_scope(role), "{role}");
+        }
     }
 }

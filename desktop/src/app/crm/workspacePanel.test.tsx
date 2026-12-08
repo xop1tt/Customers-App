@@ -23,22 +23,39 @@ const tile = (panel: HTMLElement, name: string) => within(panel).getByRole("butt
 describe("панель рабочего пространства", () => {
   it("владелец видит плитки всех групп, включая «Опасную зону»", async () => {
     const panel = await open("owner");
-    expect(tiles(panel)).toEqual(["Сотрудники", "Приглашения", "Отделы и должности", "Воронки и этапы", "Свои поля", "Роли и права", "Коннекторы", "Синхронизация", "Журнал действий", "Экспорт и копии", "Опасная зона"]);
+    expect(tiles(panel)).toEqual(["Сотрудники", "Приглашения", "Отделы и должности", "Воронки и этапы", "Свои поля", "Роли и права", "Коннекторы", "Журнал действий", "Экспорт и копии", "Опасная зона"]);
     fireEvent.click(tile(panel, "Отделы и должности"));
     expect(within(panel).getByRole("list", { name: "Должности и их возможности" }).children.length).toBeGreaterThan(5);
   });
 
-  it("плитка открывает раздел, «Назад к плиткам» возвращает, Esc сначала возвращает, затем закрывает", async () => {
+  it("синхронизация — маленькая кнопка в шапке, а не плитка; «Назад к плиткам» возвращает, Esc сначала возвращает, затем закрывает", async () => {
     const panel = await open("owner");
-    fireEvent.click(tile(panel, "Синхронизация"));
+    const head = panel.querySelector(".ws-panel-head") as HTMLElement;
+    expect(tiles(panel)).not.toContain("Синхронизация");
+    fireEvent.click(within(head).getByRole("button", { name: /^Синхронизация/ }));
+    expect(within(panel).getByText("Синхронизация", { selector: "strong" })).toBeTruthy();
     expect(within(panel).queryByRole("button", { name: /Сотрудники/ })).toBeNull();
     fireEvent.click(within(panel).getByRole("button", { name: "Назад к плиткам" }));
     expect(tile(panel, "Сотрудники")).toBeTruthy();
-    fireEvent.click(tile(panel, "Синхронизация"));
+    fireEvent.click(within(head).getByRole("button", { name: /^Синхронизация/ }));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(tile(panel, "Сотрудники")).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(getState().workspaceOpen).toBe(false);
+  });
+
+  it("«Экспорт и копии» открывает настройки, а панель пространства остаётся открытой; Esc закрывает сначала настройки", async () => {
+    const panel = await open("owner");
+    fireEvent.click(tile(panel, "Экспорт и копии"));
+    expect(getState().settings).toBe("data");
+    expect(getState().workspaceOpen).toBe(true);
+    const scrim = document.createElement("div");
+    scrim.className = "settings-scrim";
+    document.body.appendChild(scrim);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(getState().workspaceOpen).toBe(true);
+    scrim.remove();
+    setState({ settings: null });
   });
 
   it("сотрудник не видит опасную зону и не может назначать должности", async () => {

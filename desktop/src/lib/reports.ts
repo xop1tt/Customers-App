@@ -3,10 +3,26 @@
 
 import type { CrmRecord, StageChange } from "../api/types";
 
-export type Period = "month" | "quarter" | "year" | "all";
+export type Period = "month" | "quarter" | "year" | "all" | "custom";
+
+/** Произвольный интервал: с начала дня `from` до конца дня `to` (по местному времени). Граница null — без ограничения. */
+export interface Range { from: Date | null; to: Date | null }
+/** Начало периода (Date), всё время (null) или интервал между датами. */
+export type Since = Date | null | Range;
+
+/** Интервал из двух дат «ГГГГ-ММ-ДД» (поля ввода): конец включительно, перепутанные даты меняются местами. */
+export function customRange(fromText: string, toText: string): Range {
+  const day = (t: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  };
+  let a = day(fromText), b = day(toText);
+  if (a && b && a > b) [a, b] = [b, a];
+  return { from: a, to: b ? new Date(b.getFullYear(), b.getMonth(), b.getDate() + 1) : null };
+}
 
 /** Начало периода по местному времени: текущий месяц, квартал или год; null — всё время. */
-export function periodStart(p: Period, now: Date = new Date()): Date | null {
+export function periodStart(p: Exclude<Period, "custom">, now: Date = new Date()): Date | null {
   if (p === "month") return new Date(now.getFullYear(), now.getMonth(), 1);
   if (p === "quarter") return new Date(now.getFullYear(), now.getMonth() - (now.getMonth() % 3), 1);
   if (p === "year") return new Date(now.getFullYear(), 0, 1);
@@ -15,7 +31,13 @@ export function periodStart(p: Period, now: Date = new Date()): Date | null {
 
 const live = (r: CrmRecord) => !r.deleted_at;
 const time = (v: unknown) => (typeof v === "string" && v ? new Date(v).getTime() : NaN);
-const since = (v: unknown, from: Date | null) => !from || time(v) >= from.getTime();
+const bounds = (s: Since): Range => (s === null || s instanceof Date ? { from: s, to: null } : s);
+const since = (v: unknown, s: Since) => {
+  const { from, to } = bounds(s);
+  if (!from && !to) return true;
+  const t = time(v);
+  return (!from || t >= from.getTime()) && (!to || t < to.getTime());
+};
 
 /** Суммы по валютам, крупные первыми. Сделки без суммы не считаются. */
 export function sums(deals: CrmRecord[]): [string, number][] {
@@ -43,7 +65,7 @@ export interface FunnelStep {
  * Сделка «дошла» до этапа, если была на нём или на более позднем открытом этапе (по истории и текущему этапу);
  * выигранная сделка прошла все открытые этапы.
  */
-export function funnel(stages: CrmRecord[], deals: CrmRecord[], history: StageChange[], pipelineId: string, from: Date | null): FunnelStep[] {
+export function funnel(stages: CrmRecord[], deals: CrmRecord[], history: StageChange[], pipelineId: string, from: Since): FunnelStep[] {
   const own = stages.filter((s) => s.pipeline_id === pipelineId && !s.deleted_at).sort((a, b) => Number(a.position) - Number(b.position));
   const open = own.filter((s) => (s.kind ?? "open") === "open");
   const won = own.filter((s) => s.kind === "won");
@@ -87,7 +109,7 @@ export interface Summary {
 }
 
 /** Итоги периода: закрытые в периоде (по дате закрытия), созданные в периоде и открытые сейчас. */
-export function summary(deals: CrmRecord[], pipelineId: string | null, from: Date | null): Summary {
+export function summary(deals: CrmRecord[], pipelineId: string | null, from: Since): Summary {
   const own = deals.filter((d) => live(d) && (!pipelineId || d.pipeline_id === pipelineId));
   const closed = own.filter((d) => d.status !== "open" && since(d.closed_at, from));
   const won = closed.filter((d) => d.status === "won");
@@ -109,7 +131,7 @@ export function summary(deals: CrmRecord[], pipelineId: string | null, from: Dat
 export const NO_REASON = "Причина не указана";
 
 /** Причины проигрыша сделок, закрытых в периоде: самые частые первыми, без учёта регистра. */
-export function lostReasons(deals: CrmRecord[], pipelineId: string | null, from: Date | null, limit = 6): { reason: string; count: number }[] {
+export function lostReasons(deals: CrmRecord[], pipelineId: string | null, from: Since, limit = 6): { reason: string; count: number }[] {
   const m = new Map<string, { reason: string; count: number }>();
   for (const d of deals) {
     if (!live(d) || d.status !== "lost" || (pipelineId && d.pipeline_id !== pipelineId) || !since(d.closed_at, from)) continue;
@@ -132,7 +154,7 @@ export interface OwnerRow {
 }
 
 /** Итоги по ответственным: открытые сейчас, выигранные и проигранные в периоде. Сначала больше выигравшие. */
-export function byOwner(deals: CrmRecord[], pipelineId: string | null, from: Date | null): OwnerRow[] {
+export function byOwner(deals: CrmRecord[], pipelineId: string | null, from: Since): OwnerRow[] {
   const groups = new Map<string | null, CrmRecord[]>();
   for (const d of deals) {
     if (!live(d) || (pipelineId && d.pipeline_id !== pipelineId)) continue;
@@ -254,7 +276,7 @@ export interface SourceRow {
 }
 
 /** Источники клиентов: новые компании периода и выигранные в периоде сделки их источника. Больше клиентов — выше. */
-export function sources(companies: CrmRecord[], deals: CrmRecord[], pipelineId: string | null, from: Date | null): SourceRow[] {
+export function sources(companies: CrmRecord[], deals: CrmRecord[], pipelineId: string | null, from: Since): SourceRow[] {
   const sourceOf = new Map(companies.map((c) => [c.id, sourceName(c.source)]));
   const rows = new Map<string, { source: string; clients: number; won: CrmRecord[] }>();
   const get = (source: string) => {
@@ -284,7 +306,7 @@ export interface TeamRow extends OwnerRow {
 }
 
 /** Показатели сотрудников: сделки (как `byOwner`), задачи по исполнителю, события по автору. */
-export function team(deals: CrmRecord[], tasks: CrmRecord[], activities: CrmRecord[], pipelineId: string | null, from: Date | null, now: Date = new Date()): TeamRow[] {
+export function team(deals: CrmRecord[], tasks: CrmRecord[], activities: CrmRecord[], pipelineId: string | null, from: Since, now: Date = new Date()): TeamRow[] {
   const rows = new Map<string | null, TeamRow>();
   const empty = (owner: string | null): TeamRow => ({ owner, open: 0, won: 0, lost: 0, wonSums: [], winRate: null, tasksDone: 0, overdue: 0, activities: 0 });
   const get = (owner: unknown) => {

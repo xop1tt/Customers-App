@@ -114,7 +114,7 @@ export function CollectionPage() {
       ) : (
         <div className="table-wrap" role="grid" aria-label={data.collection.name} aria-rowcount={data.total}>
           <div className="thead crm-row" role="row" style={grid}>
-            {bulk && <span role="columnheader" className="th td-check"><Checkbox checked={all} indeterminate={sel.length > 0 && !all} onChange={(v) => setPicked(v ? data.items.map((r) => r.id) : [])} label="Выбрать все" /></span>}
+            {bulk && <span role="columnheader" className="th td-check"><Checkbox checked={all} indeterminate={sel.length > 0 && !all} onChange={(v) => setPicked(v ? data.items.map((r) => r.id) : [])} label={<span className="sr-only">Выбрать все</span>} /></span>}
             {cols.map((c) => {
               const kind = e.fields.find((f) => f.name === c)?.kind;
               if (!kind || !SORTABLE.includes(kind)) return <span key={c} role="columnheader" className="th">{columnLabel(e, c)}</span>;
@@ -132,7 +132,7 @@ export function CollectionPage() {
           <div className="tbody" role="rowgroup">
             {data.items.map((r) => (
               <div key={r.id} role="row" aria-selected={record?.id === r.id} className={`tr crm-row static${record?.id === r.id ? " sel" : ""}`} style={grid} onClick={() => openRecord(e.table, r.id)}>
-                {bulk && <span role="gridcell" className="td td-check" onClick={(ev) => ev.stopPropagation()}><Checkbox checked={sel.includes(r.id)} onChange={(v) => toggle(r.id, v)} label={`Выбрать: ${e.title(r)}`} /></span>}
+                {bulk && <span role="gridcell" className="td td-check" onClick={(ev) => ev.stopPropagation()}><Checkbox checked={sel.includes(r.id)} onChange={(v) => toggle(r.id, v)} label={<span className="sr-only">Выбрать: {e.title(r)}</span>} /></span>}
                 {cols.map((c, i) => cell(r, c, i))}
               </div>
             ))}

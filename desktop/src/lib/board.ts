@@ -47,16 +47,17 @@ const open = (t: CrmRecord) => live(t) && t.status !== "done" && t.status !== "c
 
 /** Группы экрана «Сегодня» по местному времени. Просрочено — срок уже прошёл (как фильтр ядра `overdue`),
  *  на сегодня — срок ещё впереди, но до конца дня. `mine` — только задачи этого участника (или без исполнителя). */
-export function todayGroups(tasks: CrmRecord[], deals: CrmRecord[], now: Date, mine?: string): TodayGroups {
+/** `strict` — только записи этого сотрудника, без неназначенных (руководитель смотрит день конкретного человека). */
+export function todayGroups(tasks: CrmRecord[], deals: CrmRecord[], now: Date, mine?: string, strict = false): TodayGroups {
   const from = now.getTime();
   const end = startOfDay(now);
   end.setDate(end.getDate() + 1);
   const to = end.getTime();
   const due = (t: CrmRecord) => (t.due_at ? Date.parse(String(t.due_at)) : NaN);
-  const forMe = (t: CrmRecord) => !mine || !t.assignee_id || t.assignee_id === mine;
+  const forMe = (t: CrmRecord) => !mine || (!strict && !t.assignee_id) || t.assignee_id === mine;
   const active = tasks.filter((t) => open(t) && forMe(t) && !Number.isNaN(due(t))).sort((a, b) => due(a) - due(b));
   const stale = deals
-    .filter((d) => live(d) && d.status === "open" && (!mine || !d.owner_id || d.owner_id === mine))
+    .filter((d) => live(d) && d.status === "open" && (!mine || (!strict && !d.owner_id) || d.owner_id === mine))
     .map((deal) => ({ deal, days: Math.floor((now.getTime() - Date.parse(String(deal.updated_at))) / 86_400_000) }))
     .filter((x) => x.days >= STALE_DAYS)
     .sort((a, b) => b.days - a.days);
