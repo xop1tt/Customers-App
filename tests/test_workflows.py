@@ -157,6 +157,8 @@ def dep(name, kind, dev=False, eco=None):
         ([dep("rusqlite", "minor", eco="cargo")], "cargo", False),
         ([dep("tokio-rustls", "minor", eco="cargo")], "cargo", False),   # TLS — вручную
         ([dep("rustls", "patch", eco="cargo")], "cargo", False),
+        ([dep("hyper-rustls", "minor", eco="cargo")], "cargo", False),   # любой *-rustls
+        ([dep("rustls-pki-types", "patch", eco="cargo")], "cargo", False),
         ([dep("actions/checkout", "major")], "github_actions", False),  # major — всегда вручную
         ([dep("serde", "major", eco="cargo")], "cargo", False),
         ([dep("tauri", "patch", eco="cargo")], "cargo", False),     # Tauri никогда автоматически

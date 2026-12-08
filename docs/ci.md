@@ -47,7 +47,7 @@ Major-обновления вне групп приходят отдельным
 
 * любые major;
 * Tauri (`tauri`, `tauri-*`, `wry`, `tao`, `@tauri-apps/*`), Rust-инструментарий;
-* база данных, криптография и TLS (`rusqlite`, `libsqlite3-sys`, `sha2`, `hmac`, `pbkdf2`, `rand`, `ring`, `rustls`, `tokio-rustls`, `webpki`, `openssl`, `native-tls`, `aes`, `argon2`, `chacha20`);
+* база данных, криптография и TLS (`rusqlite`, `libsqlite3-sys`, `sha2`, `hmac`, `pbkdf2`, `rand`, `ring`, `rustls*`, `*-rustls` (`tokio-rustls`, `hyper-rustls`), `webpki`, `openssl`, `native-tls`, `aes`, `argon2`, `chacha20`);
 * всё, что не удалось классифицировать.
 
 Если после нового коммита PR перестал подходить, ранее включённое автослияние снимается. Слияние происходит только после зелёных обязательных проверок; security-обновления проходят те же проверки. Релиз автослиянием не публикуется: `release.yml` запускается только вручную или тегом.

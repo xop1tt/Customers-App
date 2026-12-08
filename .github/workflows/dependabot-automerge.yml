@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           # Эти компоненты обновляются только вручную, при любом типе обновления.
-          hard_deny='^(tauri($|-)|@tauri-apps/|wry$|tao$|rustc$|rust-toolchain$|rusqlite$|libsqlite3-sys$|sha2$|hmac$|pbkdf2$|rand($|_core$)|ring$|(tokio-)?rustls|webpki|openssl|native-tls|aes($|-)|argon2|chacha20)'
+          hard_deny='^(tauri($|-)|@tauri-apps/|wry$|tao$|rustc$|rust-toolchain$|rusqlite$|libsqlite3-sys$|sha2$|hmac$|pbkdf2$|rand($|_core$)|ring$|([a-z0-9_]+-)?rustls|webpki|openssl|([a-z0-9_]+-)?native-tls|aes($|-)|argon2|chacha20)'
           verdict=$(printf '%s' "${METADATA:-[]}" | jq -r --arg hard "$hard_deny" '
             def ok:
               (.dependencyName | test($hard) | not) and
