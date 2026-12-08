@@ -297,7 +297,7 @@ describe("статусы и раздел «Модерация»", () => {
     }
   });
 
-  it("статус отклонённой версии с причиной и автопроверкой виден в «Для разработчиков»", async () => {
+  it("статусы всех версий на проверке и отклонённых, с причиной и датой, видны в «Для разработчиков»", async () => {
     const { api } = await import("../../api");
     await api.wsMarket("market_company_save", { company: { legal_name: "ООО Склад", country: "Россия", reg_number: "7712345678", website: "https://sklad.example.com",
       contact_name: "Пётр Складов", contact_email: "petr@sklad.example.com", privacy_url: "https://sklad.example.com/privacy" } });
@@ -308,13 +308,20 @@ describe("статусы и раздел «Модерация»", () => {
     const queue = await api.wsMarket<{ version_id: string; app: { name: string } }[]>("market_review_queue");
     const v = queue.find((r) => r.app.name === "Склад онлайн")!;
     await api.wsMarket("market_review", { version: v.version_id, approve: false, note: "Нет политики конфиденциальности" });
+    // Следующая версия отправлена: отклонённая 1.0.0 не пропадает из списка.
+    const mineApps = await api.wsMarket<{ id: string; name: string }[]>("market_my_apps");
+    const appId = mineApps.find((x) => x.name === "Склад онлайн")!.id;
+    await api.wsMarket("market_submit", { app: { id: appId, slug: "sklad-online", name: "Склад онлайн", developer_name: "x", tagline: "Остатки товаров в сделке",
+      description: "Показывает остатки товаров на складе прямо в карточке сделки.", category: "other", icon: "📦", website: "https://sklad.example.com",
+      support_email: "help@sklad.example.com", version: "1.0.1", manifest: { schema: 1, actions: [{ id: "stock", label: "Остатки", entity: "deal", url: "https://sklad.example.com/{id}" }] } } });
     const dlg = await openMarketFromMenu();
     fireEvent.click(within(dlg).getByRole("button", { name: /Для разработчиков/ }));
     const mine = await within(dlg).findByRole("list", { name: "Мои коннекторы" });
     const row = (await within(mine).findByText("Склад онлайн")).closest("li") as HTMLElement;
     expect(within(row).getByText("1.0.0: Отклонена")).toBeInTheDocument();
     expect(within(row).getByText("Модератор: Нет политики конфиденциальности")).toBeInTheDocument();
-    expect(within(row).getByText(/^Подана /)).toBeInTheDocument();
+    expect(within(row).getByText("1.0.1: Отправлена на проверку")).toBeInTheDocument();
+    expect(within(row).getAllByText(/^Подана /)).toHaveLength(2);
   });
 });
 

@@ -472,8 +472,8 @@ function Developer({ onSeen }: { onSeen: () => void }) {
             </li>
           ))}
           {apps.map((a) => {
-            const last = a.versions?.[0];
-            const open = last && last.status !== "approved" && last.status !== "superseded" ? last : null;
+            // Все версии, ждущие решения или отклонённые (новые сверху), с датой, причиной и автопроверкой.
+            const open = (a.versions ?? []).filter((v) => v.status === "pending" || v.status === "rejected");
             return (
               <li key={a.id} className="market-row">
                 <span className="market-icon" aria-hidden>{a.icon}</span>
@@ -482,11 +482,17 @@ function Developer({ onSeen }: { onSeen: () => void }) {
                     <span className="market-name ellipsis">{a.name}</span>
                     {a.status === "listed" && <Tag tone="green">В каталоге · {a.version}</Tag>}
                     {a.status === "suspended" && <Tag tone="red">Снят модератором</Tag>}
-                    {open && <Tag tone={STATUS_TEXT[open.status]!.tone}>{open.version}: {STATUS_TEXT[open.status]!.text}</Tag>}
-                    {open && <ChecksSummary checks={versionChecks(a, open)} />}
                   </span>
-                  {open && <span className="faint">Подана {dateOnly(open.created_at)}</span>}
-                  {open?.review_note && <span className="faint">Модератор: {open.review_note}</span>}
+                  {open.map((v) => (
+                    <span key={v.id} className="col" style={{ gap: 2 }}>
+                      <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        <Tag tone={STATUS_TEXT[v.status]!.tone}>{v.version}: {STATUS_TEXT[v.status]!.text}</Tag>
+                        <ChecksSummary checks={versionChecks(a, v)} />
+                        <span className="faint">Подана {dateOnly(v.created_at)}</span>
+                      </span>
+                      {v.review_note && <span className="faint">Модератор: {v.review_note}</span>}
+                    </span>
+                  ))}
                   {a.status_note && <span className="faint">Модератор: {a.status_note}</span>}
                   <span className="faint">Установок: {a.installs}</span>
                 </span>
