@@ -5,7 +5,7 @@ import { api } from "../api";
 import type { MarketAction, MarketInstalled } from "../api/types";
 import { getState, setState, useStore } from "./store";
 
-export type MarketPage = "catalog" | "installed" | "review" | "developer";
+export type MarketPage = "catalog" | "installed" | "developer" | "moderation";
 
 export const openMarket = (page: MarketPage = "catalog") => setState({ market: page });
 export const closeMarket = () => setState({ market: null });
