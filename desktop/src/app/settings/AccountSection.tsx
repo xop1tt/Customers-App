@@ -25,7 +25,7 @@ export function AccountSection() {
           <span className="muted">{syncView(sync)?.label ?? "Синхронизировано"}</span>
         </div>
         {sync?.enabled && <Button icon="refresh" busy={sync?.kind === "syncing"} onClick={() => void attempt(() => api.syncNow())}>Синхронизировать</Button>}
-        <Button icon="logout" onClick={() => void leaveSession()}>Выйти</Button>
+        <Button icon="logout" variant="danger" onClick={() => void leaveSession()}>Выйти</Button>
       </div>
       <ProfileGroup />
       {sync?.enabled && <CloudAccountActions />}

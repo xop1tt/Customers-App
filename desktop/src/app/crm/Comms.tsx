@@ -17,7 +17,7 @@ import { useWsQuery } from "./useCrm";
 export const COMMS_TYPES = new Set(["company", "contact", "deal"]);
 
 /** Записи, чьи телефоны и почта доступны из карточки: сама запись, контакты компании, компания и контакты сделки. */
-function usePeople(e: EntityMeta, data: WsCard, lk: Lookup): CrmRecord[] {
+export function usePeople(e: EntityMeta, data: WsCard, lk: Lookup): CrmRecord[] {
   const r = data.record;
   const dealContactIds = e.type === "deal" ? (data.dealContacts ?? []).map((x) => String(x.contact_id)).filter(Boolean) : [];
   const { data: dealContacts } = useWsQuery(
@@ -30,6 +30,11 @@ function usePeople(e: EntityMeta, data: WsCard, lk: Lookup): CrmRecord[] {
       return company ? [r, company] : [r];
     }
     if (e.type === "company") return [r, ...(data.contacts ?? []).filter((c) => !c.deleted_at)];
+    // Заявка хранит телефоны и почту у себя (задача «Позвонить» по заявке, ADR-106).
+    if (e.type === "crm_lead") {
+      const company = typeof r.company_id === "string" ? lk.companies.get(r.company_id) : undefined;
+      return company ? [r, company] : [r];
+    }
     const company = typeof r.company_id === "string" ? lk.companies.get(r.company_id) : undefined;
     const people = (dealContacts ?? []).filter((c): c is CrmRecord => !!c && !c.deleted_at);
     return [...people, ...(company ? [company] : [])];
@@ -72,7 +77,8 @@ export function CommsBar({ e, data, lk }: { e: EntityMeta; data: WsCard; lk: Loo
 
 // ---------------------------------------------------------------- письмо
 
-function ComposeDialog({ e, record, lk, emails, people, onClose }: { e: EntityMeta; record: CrmRecord; lk: Lookup; emails: ContactPoint[]; people: CrmRecord[]; onClose: () => void }) {
+/** Письмо по шаблону. `extra` добавляется в событие ленты (например, `task_id` задачи), `onSent` — после записи. */
+export function ComposeDialog({ e, record, lk, emails, people, onClose, extra, onSent }: { e: EntityMeta; record: CrmRecord; lk: Lookup; emails: ContactPoint[]; people: CrmRecord[]; onClose: () => void; extra?: Record<string, unknown>; onSent?: (how: "app" | "smtp") => void | Promise<void> }) {
   const account = useStore((s) => s.account);
   const [mail, setMail] = useState<MailState | null>(null);
   useEffect(() => { void api.mailState().then(setMail).catch(() => {}); }, []);
@@ -102,7 +108,8 @@ function ComposeDialog({ e, record, lk, emails, people, onClose }: { e: EntityMe
 
   const done = async (how: "app" | "smtp") => {
     const summary = `${t("Письмо")}: ${subject.trim() || t("без темы")}`;
-    await attempt(() => log(e, record.id, "email", summary, { to: to.trim(), subject: subject.trim(), via: how === "smtp" ? "smtp" : "mail_app" }));
+    const ok = await attempt(() => log(e, record.id, "email", summary, { to: to.trim(), subject: subject.trim(), via: how === "smtp" ? "smtp" : "mail_app", ...(extra ?? {}) }));
+    if (ok && onSent) await onSent(how);
     onClose();
   };
   const open = async () => {

@@ -235,7 +235,7 @@ function AppPage({ id, onBack, onChanged }: { id: string; onBack: () => void; on
               {inst.update_available && <Button variant="primary" icon="refresh" busy={busy} disabled={!manage} onClick={() => void install()}>Обновить до {app.version}</Button>}
               <div className="row" style={{ gap: 8 }}>
                 <Switch checked={inst.enabled} onChange={(v) => void toggle(v)} disabled={!manage} label="Включена" />
-                <Button icon="trash" disabled={!manage} onClick={() => void uninstall()}>Удалить</Button>
+                <Button icon="trash" variant="danger" disabled={!manage} onClick={() => void uninstall()}>Удалить</Button>
               </div>
             </>
           )}
@@ -468,7 +468,7 @@ function Developer({ onSeen }: { onSeen: () => void }) {
                 <span className="faint">Сохранён на этом компьютере {dateOnly(d.saved)}</span>
               </span>
               {verified && <Button small onClick={() => setResume(d)}>Продолжить</Button>}
-              <Button small variant="ghost" icon="trash" aria-label={`Удалить черновик ${d.form.name}`} onClick={() => { const next = drafts.filter((x) => x.id !== d.id); storeDrafts(next); setDrafts(next); }} />
+              <Button small variant="danger" icon="trash" aria-label={`Удалить черновик ${d.form.name}`} onClick={() => { const next = drafts.filter((x) => x.id !== d.id); storeDrafts(next); setDrafts(next); }} />
             </li>
           ))}
           {apps.map((a) => {

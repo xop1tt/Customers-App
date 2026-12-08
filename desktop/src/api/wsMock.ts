@@ -238,6 +238,8 @@ function rights(ws: Ws, name: string, current: Row | undefined, fields: Record<s
   if (!has(ws, "records.edit") && !(own && has(ws, "records.edit_own")) && name !== "collections") fail("Нет прав на изменение этой записи.");
 }
 
+const TASK_STATUS_RU: Record<string, string> = { todo: "К выполнению", in_progress: "В работе", done: "Готово", cancelled: "Отменена" };
+
 function save(ws: Ws, name: string, id: string | null, fields: Record<string, unknown>): Row {
   const rows = table(ws, name);
   const current = id ? rows.find((r) => r.id === id) : undefined;
@@ -256,6 +258,14 @@ function save(ws: Ws, name: string, id: string | null, fields: Record<string, un
     if (current && current.stage_id !== merged.stage_id) addHistory(ws, current.id, current.stage_id as string, merged.stage_id as string);
   }
   if (name === "tasks" && "status" in fields) merged.completed_at = merged.status === "done" ? (current?.completed_at ?? now()) : null;
+  // История задачи, как в ядре (ADR-106): смена статуса — системное событие связанной записи с payload.task_id.
+  if (name === "tasks" && current && "status" in fields && current.status !== merged.status && merged.entity_type && merged.entity_id) {
+    const ru = (x: unknown) => TASK_STATUS_RU[String(x)] ?? String(x);
+    table(ws, "activities").push(row(ws.info.id, {
+      type: "system", occurred_at: now(), summary: `Статус задачи: ${ru(current.status)} → ${ru(merged.status)}`,
+      payload: { task_id: current.id, task_event: "status", from: current.status, to: merged.status }, entity_type: merged.entity_type, entity_id: merged.entity_id,
+    }));
+  }
   if (current) {
     Object.assign(current, merged, { version: current.version + 1, updated_at: now(), updated_by: ME });
     return current;
@@ -317,6 +327,12 @@ function card(ws: Ws, name: string, id: string) {
   if (name === "companies") { out.contacts = by("contacts", "company_id"); out.deals = by("deals", "company_id"); }
   if (name === "deals") { out.history = history.get(id) ?? []; out.dealContacts = by("deal_contacts", "deal_id"); }
   if (name === "contacts") out.dealLinks = by("deal_contacts", "contact_id");
+  if (name === "tasks") {
+    out.activities = record.entity_type && record.entity_id
+      ? table(ws, "activities").filter((a) => !a.deleted_at && a.entity_type === record.entity_type && a.entity_id === record.entity_id && (a.payload as { task_id?: string } | null)?.task_id === id)
+        .sort((a, b) => String(b.occurred_at ?? b.created_at).localeCompare(String(a.occurred_at ?? a.created_at)))
+      : [];
+  }
   return out;
 }
 

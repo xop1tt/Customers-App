@@ -30,10 +30,12 @@ interface IconBtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   tip?: string;
   active?: boolean;
   size?: number;
+  /** «Зона риска»: красная кнопка с белым значком (удаление, выход). */
+  danger?: boolean;
 }
-export const IconButton = forwardRef<HTMLButtonElement, IconBtnProps>(function IconButton({ icon, tip, active, size = 16, className = "", type = "button", ...rest }, ref) {
+export const IconButton = forwardRef<HTMLButtonElement, IconBtnProps>(function IconButton({ icon, tip, active, size = 16, danger, className = "", type = "button", ...rest }, ref) {
   return (
-    <button ref={ref} type={type} className={`icon-btn${active ? " active" : ""} ${className}`} data-tip={tip} aria-label={tip} {...rest}>
+    <button ref={ref} type={type} className={`icon-btn${active ? " active" : ""}${danger ? " icon-btn-danger" : ""} ${className}`} data-tip={tip} aria-label={tip} {...rest}>
       <Icon name={icon} size={size} />
     </button>
   );
@@ -167,7 +169,7 @@ export function NumberInput({ value, onChange, min = 0, max = 100000, step = 1, 
 
 // ------------------------------------------------------------------ выпадающий список
 
-export interface Option<T> { value: T; label: string; hint?: string }
+export interface Option<T> { value: T; label: string; hint?: string; /** Значок или аватар перед подписью (в списке и на кнопке). */ lead?: ReactNode }
 interface SelectProps<T extends string | number> {
   value: T;
   options: Option<T>[];
@@ -210,6 +212,7 @@ export function Select<T extends string | number>({ value, options, onChange, wi
           } else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); }
         }}
       >
+        {current?.lead && <span className="select-lead">{current.lead}</span>}
         <span className={`ellipsis grow${current ? "" : " faint"}`}>{current?.label ?? placeholder ?? "Выбрать"}</span>
         <Icon name="chevronDown" size={13} />
       </button>
@@ -220,6 +223,7 @@ export function Select<T extends string | number>({ value, options, onChange, wi
               <li key={String(o.value)}>
                 <button type="button" role="option" aria-selected={o.value === value} className={`option${i === hot ? " hot" : ""}${o.value === value ? " sel" : ""}`} onPointerEnter={() => setHot(i)} onClick={() => pick(o)}>
                   <span className="menu-icon">{o.value === value ? <Icon name="check" size={13} /> : null}</span>
+                  {o.lead && <span className="select-lead">{o.lead}</span>}
                   <span className="ellipsis grow">{o.label}</span>
                   {o.hint && <span className="menu-hint">{o.hint}</span>}
                 </button>

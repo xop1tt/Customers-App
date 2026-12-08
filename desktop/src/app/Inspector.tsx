@@ -48,12 +48,12 @@ function LeadInspector({ lead }: { lead: Lead }) {
         <h3 className="insp-title selectable">{d.title}</h3>
         <div className="row insp-actions">
           <IconButton icon="star" tip={lead.favorite ? "Убрать из избранного" : "В избранное"} active={lead.favorite} onClick={() => void setFavorite([lead.id], !lead.favorite)} />
-          <IconButton icon="archive" tip={lead.archived ? "Вернуть из архива" : "В архив"} active={lead.archived} onClick={() => void setArchived([lead.id], !lead.archived)} />
           {d.url && <IconButton icon="external" tip="Открыть источник" onClick={() => void openLink(d.url)} />}
           <IconButton icon="download" tip="Экспортировать" onClick={() => openExport([lead.id])} />
           <span className="grow" />
           <IconButton icon="ban" tip="Исключить" onClick={() => void excludeLeads([lead.id])} />
-          <IconButton icon="trash" tip="Удалить" onClick={() => void deleteLeads([lead.id])} />
+          <IconButton icon="archive" tip={lead.archived ? "Вернуть из архива" : "В архив"} active={lead.archived} onClick={() => void setArchived([lead.id], !lead.archived)} />
+          <IconButton icon="trash" danger tip="Удалить" onClick={() => void deleteLeads([lead.id])} />
         </div>
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[{ id: "overview", label: "Обзор" }, { id: "write", label: "Написать" }, { id: "history", label: "История" }]} />

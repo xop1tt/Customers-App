@@ -148,6 +148,25 @@ describe("интерфейс CRM", () => {
     await waitFor(() => expect(screen.queryByLabelText("Карточка записи")).toBeNull());
   });
 
+  it("кнопки карточки: «Закрыть» в правом верхнем углу, «В архив» перед «Удалить», «Удалить» — красная зона риска", async () => {
+    render(<App />);
+    const nav = await screen.findByLabelText("Навигация");
+    await openCrm();
+    fireEvent.click(await within(nav).findByText("Все клиенты"));
+    fireEvent.click(await screen.findByText("ООО «Северный ветер»"));
+    const card = await screen.findByLabelText("Карточка записи");
+    const close = within(card).getByRole("button", { name: "Закрыть" });
+    expect(close.closest(".insp-top")).not.toBeNull();
+    expect(close.closest(".insp-actions")).toBeNull();
+    const actions = card.querySelector(".insp-actions") as HTMLElement;
+    const buttons = [...actions.querySelectorAll("button")];
+    const archive = within(actions).getByRole("button", { name: "В архив" });
+    const remove = within(actions).getByRole("button", { name: "Удалить" });
+    expect(buttons.at(-1)).toBe(remove);
+    expect(buttons.at(-2)).toBe(archive);
+    expect(remove).toHaveClass("icon-btn-danger");
+  });
+
   it("аватары участников видны только в облачном рабочем пространстве из нескольких человек", async () => {
     render(<App />);
     await screen.findByLabelText("Навигация");
