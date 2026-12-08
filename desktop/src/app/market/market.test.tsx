@@ -111,8 +111,8 @@ describe("коннекторы", () => {
     expect(await within(dlg).findByText("Заявка на проверке")).toBeInTheDocument();
     expect(within(dlg).getByRole("button", { name: "Новый коннектор" })).toBeDisabled();
 
-    // Модератор на вкладке «На проверке» подтверждает компанию.
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
+    // Модератор на разделе «Модерация» подтверждает компанию.
+    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки компаний" });
     fireEvent.click(within(queue).getByRole("button", { name: /Подтвердить компанию/ }));
     await confirm("Подтвердить");
@@ -121,7 +121,7 @@ describe("коннекторы", () => {
     expect(within(dlg).getByRole("button", { name: "Новый коннектор" })).toBeEnabled();
   });
 
-  it("проверенная компания подаёт коннектор: автопроверка, вкладка «На проверке», публикация в каталог", async () => {
+  it("проверенная компания подаёт коннектор: автопроверка, статус в «Для разработчиков», модерация, публикация в каталог", async () => {
     // Демо-разработчик уже проверен: подтверждаем компанию так же, как в предыдущем тесте, через сервер демо.
     const { api } = await import("../../api");
     await api.wsMarket("market_company_save", { company: { legal_name: "ООО Склад", country: "Россия", reg_number: "7712345678", website: "https://sklad.example.com",
@@ -151,9 +151,10 @@ describe("коннекторы", () => {
     expect(send).toBeEnabled();
     fireEvent.click(send);
 
-    fireEvent.click(await within(dlg).findByRole("button", { name: "На проверке" }));
-    const mine = await within(dlg).findByRole("list", { name: "Мои заявки" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Новый коннектор" })).toBeNull());
+    const mine = await within(dlg).findByRole("list", { name: "Мои коннекторы" });
     expect(await within(mine).findByText("1.0.0: Отправлена на проверку")).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки" });
     const row = within(queue).getByText(/Склад онлайн/).closest("li") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Опубликовать" }));
@@ -163,7 +164,7 @@ describe("коннекторы", () => {
     expect(await within(await within(dlg).findByRole("list", { name: "Коннекторы" })).findByText("Склад онлайн")).toBeInTheDocument();
   });
 
-  it("черновик сохраняется на компьютере и виден на вкладке «На проверке»", async () => {
+  it("черновик сохраняется на компьютере и виден во вкладке «Для разработчиков»", async () => {
     const { api } = await import("../../api");
     await api.wsMarket("market_company_save", { company: { legal_name: "ООО Склад", country: "Россия", reg_number: "7712345678", website: "https://sklad.example.com",
       contact_name: "Пётр Складов", contact_email: "petr@sklad.example.com", privacy_url: "https://sklad.example.com/privacy" } });
@@ -175,8 +176,7 @@ describe("коннекторы", () => {
     const form = await screen.findByRole("dialog", { name: "Новый коннектор" });
     fireEvent.change(within(form).getByLabelText("Название"), { target: { value: "Мой черновик" } });
     fireEvent.click(within(form).getByRole("button", { name: "Сохранить черновик" }));
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
-    const mine = await within(dlg).findByRole("list", { name: "Мои заявки" });
+    const mine = await within(dlg).findByRole("list", { name: "Мои коннекторы" });
     expect(within(mine).getByText("Мой черновик")).toBeInTheDocument();
     expect(within(mine).getByText("1.0.0: Черновик")).toBeInTheDocument();
     localStorage.removeItem("customers.connectorDrafts");
@@ -194,7 +194,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
   it("заявку без проверенной компании нельзя опубликовать, подробности показывают адреса и манифест", async () => {
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки" });
     const row = within(queue).getByText(/Уведомления в Telegram/).closest("li") as HTMLElement;
     expect(within(row).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
@@ -211,7 +211,7 @@ describe("модерация коннекторов (ADR-095)", () => {
       description: "Показывает остатки товаров на складе прямо в карточке сделки.", category: "other", icon: "📦", website: "https://sklad.example.com",
       support_email: "help@sklad.example.com", version: "1.0.0", manifest: { schema: 1, actions: [{ id: "stock", label: "Остатки", entity: "deal", url: "https://sklad.example.com/{id}" }] } } });
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки" });
     const row = within(queue).getByText(/Склад онлайн/).closest("li") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Отклонить" }));
@@ -227,7 +227,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
     // Разработчик (в демо — тот же пользователь) видит решение при следующем открытии вкладки.
     fireEvent.click(within(dlg).getByRole("button", { name: "Каталог" }));
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Для разработчиков" }));
     const decisions = await within(dlg).findByRole("list", { name: "Решения модераторов" });
     expect(within(decisions).getByText("«Склад онлайн» 1.0.0 отклонён модератором")).toBeInTheDocument();
     expect(within(decisions).getByText("Модератор: Нет политики конфиденциальности")).toBeInTheDocument();
@@ -237,7 +237,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
   it("снятый с каталога коннектор возвращается из вкладки «Снятые с каталога»", async () => {
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
     const published = await within(dlg).findByRole("list", { name: "Опубликованные коннекторы" });
     await within(published).findByText("Звонилка");
     const row = within(published).getByText("Звонилка").closest("li") as HTMLElement;
@@ -255,7 +255,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
   it("модераторы добавляют коллегу по почте и убирают его", async () => {
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "На проверке" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
     fireEvent.click(await within(dlg).findByRole("tab", { name: "Модераторы" }));
     const list = await within(dlg).findByRole("list", { name: "Модераторы" });
     expect(within(list).getByText("moderator@example.com")).toBeInTheDocument();
@@ -265,6 +265,63 @@ describe("модерация коннекторов (ADR-095)", () => {
     fireEvent.click(within(list).getByRole("button", { name: "Убрать модератора new@example.com" }));
     await confirm("Убрать");
     await waitFor(() => expect(within(list).queryByText("new@example.com")).toBeNull());
+  });
+});
+
+describe("статусы и раздел «Модерация»", () => {
+  it("раздела «На проверке» нет; у модератора пункт «Модерация» со счётчиком заявок", async () => {
+    const dlg = await openMarketFromMenu();
+    expect(within(dlg).queryByRole("button", { name: "На проверке" })).toBeNull();
+    const item = await within(dlg).findByRole("button", { name: /Модерация/ });
+    // В демо ждёт решения одна версия («Уведомления в Telegram»).
+    await waitFor(() => expect(item.querySelector(".nav-count")?.textContent).toBe("1"));
+    fireEvent.click(item);
+    expect(await within(dlg).findByRole("heading", { name: "Модерация" })).toBeInTheDocument();
+    expect(await within(dlg).findByRole("list", { name: "Заявки" })).toBeInTheDocument();
+  });
+
+  it("разработчик без прав модератора не видит «Модерация», даже если она была открыта", async () => {
+    const { api } = await import("../../api");
+    const real = api.wsMarket.bind(api);
+    const spy = vi.spyOn(api, "wsMarket").mockImplementation(((action: string, args?: Record<string, unknown>) =>
+      action === "market_is_moderator" ? Promise.resolve(false) : real(action as never, args as never)) as typeof api.wsMarket);
+    try {
+      setState({ market: "moderation" });
+      render(<App />);
+      const dlg = await screen.findByRole("dialog", { name: "Коннекторы" });
+      await waitFor(() => expect(within(dlg).getByRole("heading", { name: "Для разработчиков" })).toBeInTheDocument());
+      expect(within(dlg).queryByRole("button", { name: /Модерация/ })).toBeNull();
+      expect(within(dlg).queryByRole("list", { name: "Заявки" })).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("статусы всех версий на проверке и отклонённых, с причиной и датой, видны в «Для разработчиков»", async () => {
+    const { api } = await import("../../api");
+    await api.wsMarket("market_company_save", { company: { legal_name: "ООО Склад", country: "Россия", reg_number: "7712345678", website: "https://sklad.example.com",
+      contact_name: "Пётр Складов", contact_email: "petr@sklad.example.com", privacy_url: "https://sklad.example.com/privacy" } });
+    await api.wsMarket("market_company_review", { user: getState().ws!.me!, approve: true });
+    await api.wsMarket("market_submit", { app: { slug: "sklad-online", name: "Склад онлайн", developer_name: "x", tagline: "Остатки товаров в сделке",
+      description: "Показывает остатки товаров на складе прямо в карточке сделки.", category: "other", icon: "📦", website: "https://sklad.example.com",
+      support_email: "help@sklad.example.com", version: "1.0.0", manifest: { schema: 1, actions: [{ id: "stock", label: "Остатки", entity: "deal", url: "https://sklad.example.com/{id}" }] } } });
+    const queue = await api.wsMarket<{ version_id: string; app: { name: string } }[]>("market_review_queue");
+    const v = queue.find((r) => r.app.name === "Склад онлайн")!;
+    await api.wsMarket("market_review", { version: v.version_id, approve: false, note: "Нет политики конфиденциальности" });
+    // Следующая версия отправлена: отклонённая 1.0.0 не пропадает из списка.
+    const mineApps = await api.wsMarket<{ id: string; name: string }[]>("market_my_apps");
+    const appId = mineApps.find((x) => x.name === "Склад онлайн")!.id;
+    await api.wsMarket("market_submit", { app: { id: appId, slug: "sklad-online", name: "Склад онлайн", developer_name: "x", tagline: "Остатки товаров в сделке",
+      description: "Показывает остатки товаров на складе прямо в карточке сделки.", category: "other", icon: "📦", website: "https://sklad.example.com",
+      support_email: "help@sklad.example.com", version: "1.0.1", manifest: { schema: 1, actions: [{ id: "stock", label: "Остатки", entity: "deal", url: "https://sklad.example.com/{id}" }] } } });
+    const dlg = await openMarketFromMenu();
+    fireEvent.click(within(dlg).getByRole("button", { name: /Для разработчиков/ }));
+    const mine = await within(dlg).findByRole("list", { name: "Мои коннекторы" });
+    const row = (await within(mine).findByText("Склад онлайн")).closest("li") as HTMLElement;
+    expect(within(row).getByText("1.0.0: Отклонена")).toBeInTheDocument();
+    expect(within(row).getByText("Модератор: Нет политики конфиденциальности")).toBeInTheDocument();
+    expect(within(row).getByText("1.0.1: Отправлена на проверку")).toBeInTheDocument();
+    expect(within(row).getAllByText(/^Подана /)).toHaveLength(2);
   });
 });
 

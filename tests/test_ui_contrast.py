@@ -60,7 +60,7 @@ def test_light_theme_contrast():
 
 
 def test_dark_theme_is_neutral_gray():
-    """ADR-103: фон тёмной темы тёмно-серый, без синевы: каналы поверхностей отличаются не больше чем на 2."""
+    """ADR-104: фон тёмной темы тёмно-серый, без синевы: каналы поверхностей отличаются не больше чем на 2."""
     t = theme_tokens(False)
     for name in ["--bg", "--bg-side", "--bg-rail", "--bg-raised", "--bg-input", "--bg-hover", "--bg-active", "--bg-overlay", "--line", "--line-strong"]:
         r, g, b = (int(t[name][i:i + 2], 16) for i in (1, 3, 5))
@@ -68,7 +68,7 @@ def test_dark_theme_is_neutral_gray():
 
 
 def test_report_charts_do_not_follow_accent():
-    """ADR-103: акцентный цвет не красит графики «Отчётов» и поиска: у них свой токен --chart."""
+    """ADR-104: акцентный цвет не красит графики «Отчётов» и поиска: у них свой токен --chart."""
     css = (Path(__file__).resolve().parents[1] / "desktop/src/styles/app.css").read_text(encoding="utf-8")
     for sel in (".funnel-bar {", ".bar-order {", ".lg-order {"):
         line = next(l for l in css.splitlines() if l.startswith(sel))

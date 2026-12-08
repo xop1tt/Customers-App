@@ -27,7 +27,7 @@
   --accent: #4c8dff;
   --accent-hover: #6aa0ff;
   --accent-soft: #1f2d49;
-  /* Цвета элементов (ADR-103): задаются из настроек «Внешний вид», здесь — значения до запуска. */
+  /* Цвета элементов (ADR-104): задаются из настроек «Внешний вид», здесь — значения до запуска. */
   --accent-icon: var(--accent); --accent-icon-hover: var(--accent-hover); --accent-icon-soft: var(--accent-soft); --on-accent-icon: var(--text-on-accent);
   --accent-btn: var(--accent); --accent-btn-hover: var(--accent-hover); --accent-btn-soft: var(--accent-soft); --on-accent-btn: var(--text-on-accent);
   --accent-ctl: var(--accent); --accent-ctl-hover: var(--accent-hover); --accent-ctl-soft: var(--accent-soft); --on-accent-ctl: var(--text-on-accent);

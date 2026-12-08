@@ -1,4 +1,4 @@
-// Акцентные цвета по элементам и размер шрифтов (ADR-103).
+// Акцентные цвета по элементам и размер шрифтов (ADR-104).
 import { describe, expect, it } from "vitest";
 import { ACCENT_PARTS, DEFAULT_ACCENT, accentVars, fontVars, partColor } from "./theme";
 

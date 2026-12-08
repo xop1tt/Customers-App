@@ -131,7 +131,7 @@ export interface CallAppInfo {
 export interface DevicePrefs {
   /** Цвет иконок (#RRGGBB) или null — стандартный. */
   accent: string | null;
-  /** Свои цвета элементов: buttons, controls, selection, links (ADR-103). */
+  /** Свои цвета элементов: buttons, controls, selection, links (ADR-104). */
   accentParts: Record<string, string>;
   /** Размер шрифтов: 0.9–1.3, стандарт 1. */
   fontScale: number;

@@ -16,7 +16,7 @@ pub const DEFAULT_CHECK_HOURS: u32 = 24;
 pub const DEFAULT_LIGHT_THRESHOLD: u32 = 20;
 
 /// Группы боковой панели, которые можно свернуть.
-/// Элементы интерфейса, цвет которых настраивается отдельно (ADR-103). Иконки — поле `accent`.
+/// Элементы интерфейса, цвет которых настраивается отдельно (ADR-104). Иконки — поле `accent`.
 pub const ACCENT_PARTS: [&str; 4] = ["buttons", "controls", "selection", "links"];
 /// Размеры шрифтов: мельче, стандартный, крупнее, ещё крупнее, крупный.
 pub const FONT_SCALES: [f64; 5] = [0.9, 1.0, 1.1, 1.2, 1.3];
@@ -36,7 +36,7 @@ pub const MIN_AUTO_SEARCH_MINUTES: u32 = 120;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DevicePrefs {
-    /// Свой акцентный цвет (#RRGGBB) или None — цвет по умолчанию. С ADR-103 — цвет иконок.
+    /// Свой акцентный цвет (#RRGGBB) или None — цвет по умолчанию. С ADR-104 — цвет иконок.
     pub accent: Option<String>,
     /// Свои цвета отдельных элементов интерфейса (`ACCENT_PARTS` → #RRGGBB); нет ключа — стандартный цвет.
     pub accent_parts: std::collections::BTreeMap<String, String>,

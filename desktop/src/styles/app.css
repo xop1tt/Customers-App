@@ -891,7 +891,7 @@ button.pick-row:hover { background: var(--bg-hover); }
 
 /* Заголовок окна: перетаскивание, поле поиска по центру, кнопки окна. Названия нет. */
 .titlebar { height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; box-sizing: border-box; background: var(--bg-rail); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
-.titlebar-side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; height: 100%; }
+.titlebar-side { flex: 1 1 0; min-width: max-content; display: flex; align-items: center; height: 100%; }
 .titlebar-side.end { justify-content: flex-end; }
 .titlebar-center { flex: 0 1 560px; min-width: 200px; display: flex; justify-content: center; -webkit-app-region: no-drag; }
 .titlebar-center .gsearch { flex: 1 1 auto; max-width: 560px; }
