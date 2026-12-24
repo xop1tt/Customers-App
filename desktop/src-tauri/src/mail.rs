@@ -480,9 +480,7 @@ mod net {
     }
 
     fn connector() -> TlsConnector {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+        let config = crate::util::tls_client_config();
         TlsConnector::from(Arc::new(config))
     }
 
