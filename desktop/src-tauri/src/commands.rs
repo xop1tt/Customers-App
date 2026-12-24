@@ -318,6 +318,21 @@ pub async fn prepare_update(core: C<'_>) -> CmdResult<Value> {
 pub fn install_update(core: C<'_>) -> CmdResult<()> {
     core.inner().install_update()
 }
+/// Что сейчас показывает заставка при запуске (окно могло открыться позже первого события).
+#[tauri::command]
+pub fn launch_state(core: C<'_>) -> Value {
+    serde_json::to_value(core.launch_state()).unwrap_or(Value::Null)
+}
+/// «Запустить без обновления» на заставке.
+#[tauri::command]
+pub fn launch_skip(core: C<'_>) {
+    core.skip_launch_update();
+}
+/// Открыто окно или идёт ввод: установка в простое ждёт.
+#[tauri::command]
+pub fn set_ui_busy(core: C<'_>, busy: bool) {
+    core.set_ui_busy(busy);
+}
 #[tauri::command]
 pub async fn recent_releases(core: C<'_>) -> CmdResult<Value> {
     core.inner().recent_releases().await

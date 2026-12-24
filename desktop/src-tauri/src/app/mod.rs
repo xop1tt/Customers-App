@@ -216,6 +216,15 @@ pub mod testing {
 
     /// Окружение для тестов: всё во временной папке, секреты в памяти, сеть — заглушка.
     pub fn fixture(with_cloud: bool, replies: Vec<Result<crate::search::http::HttpResponse, crate::search::http::SearchError>>) -> Fixture {
+        fixture_with(with_cloud, replies, false)
+    }
+
+    /// Как `fixture`, но копия «умеет обновляться» (`can_update`), как установленная из релиза.
+    pub fn fixture_with(
+        with_cloud: bool,
+        replies: Vec<Result<crate::search::http::HttpResponse, crate::search::http::SearchError>>,
+        can_update: bool,
+    ) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::under(dir.path());
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
@@ -240,7 +249,7 @@ pub mod testing {
             device_id: "DEVICE-1".into(),
             bundle_id: "local.leadgenerator.app".into(),
             app_bundle: None,
-            can_update: false,
+            can_update,
             sleeper: crate::search::http::no_sleep(),
             startup_search: None,
         });

@@ -28,6 +28,25 @@ pub enum Phase {
     Failed { message: String },
 }
 
+/// Что показывает окно-заставка при запуске.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "stage", rename_all = "camelCase")]
+pub enum LaunchStage {
+    Checking,
+    Downloading { version: String, size: Option<u64> },
+    Installing { version: String },
+    Opening,
+}
+
+/// Чем закончилась проверка при запуске.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchOutcome {
+    /// Открыть приложение как обычно.
+    Open,
+    /// Установщик запущен: приложение сейчас закроется и откроется уже новой версией.
+    Installing,
+}
+
 pub struct UpdateState {
     pub phase: Phase,
     pub available: Option<AvailableUpdate>,
@@ -36,11 +55,27 @@ pub struct UpdateState {
     pub releases: Option<(Timestamp, Vec<ReleaseInfo>)>,
     pub releases_failed_at: Option<Timestamp>,
     pub notes_request: Option<ReleaseInfo>,
+    /// Состояние заставки при запуске; кнопка «Запустить без обновления» будит `launch_skip`.
+    pub launch: LaunchStage,
+    pub launch_skip: Arc<tokio::sync::Notify>,
+    /// Интерфейс сообщает, что открыто окно или идёт ввод: установку в простое откладываем.
+    pub ui_busy: bool,
 }
 
 impl Default for UpdateState {
     fn default() -> Self {
-        Self { phase: Phase::Idle, available: None, staged: None, last_attempt: None, releases: None, releases_failed_at: None, notes_request: None }
+        Self {
+            phase: Phase::Idle,
+            available: None,
+            staged: None,
+            last_attempt: None,
+            releases: None,
+            releases_failed_at: None,
+            notes_request: None,
+            launch: LaunchStage::Opening,
+            launch_skip: Arc::new(tokio::sync::Notify::new()),
+            ui_busy: false,
+        }
     }
 }
 
@@ -117,6 +152,11 @@ impl Core {
 
     /// Проверка. `manual` — по кнопке: показывает «Установлена последняя версия» и ошибки; фоновая молчит.
     pub async fn check_updates(self: &Arc<Self>, manual: bool) -> CmdResult<UpdateInfo> {
+        self.check_updates_with(manual, true).await
+    }
+
+    /// `background` — сразу начать фоновую загрузку найденного обновления (если она включена в настройках).
+    async fn check_updates_with(self: &Arc<Self>, manual: bool, background: bool) -> CmdResult<UpdateInfo> {
         if matches!(self.updates.lock().unwrap().phase, Phase::Checking | Phase::Downloading | Phase::Installing) {
             return Ok(self.update_info());
         }
@@ -141,7 +181,7 @@ impl Core {
                 } else {
                     Phase::UpToDate
                 });
-                if has && !staged_same && self.env.device_prefs().background_download && self.env.can_update {
+                if background && has && !staged_same && self.env.device_prefs().background_download && self.env.can_update {
                     let core = self.clone();
                     tokio::spawn(async move {
                         let _ = core.prepare_update().await;
@@ -276,6 +316,156 @@ impl Core {
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
         });
+    }
+
+    // ------------------------------------------------------------------ проверка при запуске (окно-заставка)
+
+    fn relaunch_hidden_file(&self) -> PathBuf {
+        self.env.paths.root.join("relaunch-hidden")
+    }
+
+    /// Показывать ли при этом запуске заставку с проверкой обновлений.
+    pub fn launch_check_wanted(&self, hidden_launch: bool) -> bool {
+        let prefs = self.env.device_prefs();
+        !cfg!(e2e) && updates::launch_check_wanted(self.env.can_update, prefs.check_updates, prefs.check_on_launch, hidden_launch)
+    }
+
+    pub fn launch_state(&self) -> LaunchStage {
+        self.updates.lock().unwrap().launch.clone()
+    }
+
+    fn set_launch(&self, stage: LaunchStage) {
+        self.updates.lock().unwrap().launch = stage.clone();
+        self.env.emit("launch-update", serde_json::to_value(stage).unwrap_or(Value::Null));
+    }
+
+    /// Кнопка «Запустить без обновления» (или закрытие заставки): приложение открывается сразу,
+    /// начатая загрузка продолжается в фоне.
+    pub fn skip_launch_update(&self) {
+        let skip = self.updates.lock().unwrap().launch_skip.clone();
+        skip.notify_one();
+    }
+
+    /// Проверка при запуске, как в Steam и Discord: нашлось обновление — скачиваем и ставим,
+    /// нет обновлений, нет сети или пользователь не хочет ждать — открываем приложение.
+    pub async fn launch_update(self: &Arc<Self>) -> LaunchOutcome {
+        let skip = self.updates.lock().unwrap().launch_skip.clone();
+        self.set_launch(LaunchStage::Checking);
+        let check = tokio::time::timeout(std::time::Duration::from_secs(updates::LAUNCH_CHECK_TIMEOUT_SECS), self.check_updates_with(false, false));
+        let checked = tokio::select! {
+            biased;
+            _ = skip.notified() => return self.launch_interrupted(true),
+            r = check => r.is_ok(),
+        };
+        if !checked {
+            self.launch_interrupted(false);
+        }
+        let (phase, available, staged) = {
+            let st = self.updates.lock().unwrap();
+            (st.phase.clone(), st.available.clone(), st.staged.clone())
+        };
+        // Новая версия на GitHub — скачать; иначе поставить скачанную ранее (она проверена по SHA-256, сеть не нужна).
+        let (version, download) = match (&phase, &available, &staged) {
+            (Phase::Available, Some(a), _) => (Some(a.version.clone()), true),
+            (_, _, Some(s)) => (AppVersion::parse(&s.version), false),
+            _ => (None, false),
+        };
+        let Some(version) = version.filter(|v| *v > self.env.version) else { return self.launch_open() };
+        let prefs = self.env.device_prefs();
+        let last_at = prefs.launch_install_at.as_deref().and_then(parse_date);
+        if !self.env.can_update || !updates::may_install_at_launch(&version, prefs.launch_install_version.as_deref(), last_at, crate::time::now()) {
+            return self.launch_open();
+        }
+        if download {
+            let size = available.as_ref().and_then(|a| a.installer.size);
+            self.set_launch(LaunchStage::Downloading { version: version.to_string(), size });
+            // Загрузка — отдельная задача: если пользователь не стал ждать, она продолжается в фоне.
+            let core = self.clone();
+            let job = tokio::spawn(async move { core.prepare_update().await });
+            let ready = tokio::select! {
+                biased;
+                _ = skip.notified() => false,
+                r = job => matches!(r, Ok(Ok(_))),
+            };
+            let staged_now = self.updates.lock().unwrap().staged.as_ref().map(|s| s.version.clone());
+            if !ready || staged_now != Some(version.to_string()) {
+                return self.launch_open();
+            }
+        }
+        self.set_launch(LaunchStage::Installing { version: version.to_string() });
+        self.env.patch_device(&json!({"launchInstallVersion": version.to_string(), "launchInstallAt": updates::stamp(&crate::time::now())}));
+        match self.install_update() {
+            Ok(()) => LaunchOutcome::Installing,
+            Err(e) => {
+                self.env.log_error(&format!("Установка при запуске: {}", e.message));
+                self.launch_open()
+            }
+        }
+    }
+
+    /// Проверку прервали: кнопкой (`skipped`) — сразу открываем приложение; по времени — продолжаем
+    /// с тем, что уже скачано. Состояние «Проверяем» не должно застрять.
+    fn launch_interrupted(&self, skipped: bool) -> LaunchOutcome {
+        {
+            let mut st = self.updates.lock().unwrap();
+            if st.phase == Phase::Checking {
+                st.phase = if st.staged.is_some() { Phase::Ready } else { Phase::Idle };
+            }
+        }
+        self.env.emit("update-state", serde_json::to_value(self.update_info()).unwrap_or(Value::Null));
+        if skipped {
+            self.launch_open()
+        } else {
+            LaunchOutcome::Open
+        }
+    }
+
+    fn launch_open(&self) -> LaunchOutcome {
+        self.set_launch(LaunchStage::Opening);
+        LaunchOutcome::Open
+    }
+
+    // ------------------------------------------------------------------ установка, пока компьютером не пользуются
+
+    pub fn set_ui_busy(&self, busy: bool) {
+        self.updates.lock().unwrap().ui_busy = busy;
+    }
+
+    /// Раз в минуту: поставить скачанное обновление, если за компьютером давно никого нет и приложение
+    /// ничем не занято. `window_hidden` — окно было убрано в трей: после перезапуска оно тоже не появится.
+    /// true — установка запущена, приложение сейчас закроется.
+    pub fn idle_install_tick(self: &Arc<Self>, idle_secs: Option<u64>, window_hidden: bool) -> bool {
+        if !self.env.can_update || cfg!(e2e) {
+            return false;
+        }
+        let (ready, ui_busy) = {
+            let st = self.updates.lock().unwrap();
+            (st.phase == Phase::Ready && st.staged.is_some(), st.ui_busy)
+        };
+        let searching = self.session().map(|s| s.search_status().running).unwrap_or(false);
+        if !updates::should_install_when_idle(self.env.device_prefs().install_when_idle, ready, idle_secs, ui_busy || searching) {
+            return false;
+        }
+        if window_hidden {
+            let _ = std::fs::write(self.relaunch_hidden_file(), updates::stamp(&crate::time::now()));
+        }
+        match self.install_update() {
+            Ok(()) => true,
+            Err(e) => {
+                let _ = std::fs::remove_file(self.relaunch_hidden_file());
+                self.env.log_error(&format!("Установка в простое: {}", e.message));
+                false
+            }
+        }
+    }
+
+    /// Запуск после установки в простое, когда окно было в трее: снова открыться без окна.
+    /// Метка одноразовая и действует 15 минут, чтобы не прятать окно при обычном запуске.
+    pub fn take_relaunch_hidden(&self) -> bool {
+        let file = self.relaunch_hidden_file();
+        let Ok(text) = std::fs::read_to_string(&file) else { return false };
+        let _ = std::fs::remove_file(&file);
+        parse_date(text.trim()).map(|at| crate::time::now().duration_since(at) < crate::time::minutes(15)).unwrap_or(false)
     }
 
     // ------------------------------------------------------------------ последние релизы и «Что нового»
@@ -475,6 +665,102 @@ mod tests {
         let b = core.recent_releases().await.unwrap();
         assert_eq!(a, b);
         assert_eq!(f.transport.urls().len(), 1);
+    }
+
+    fn core_with(replies: Vec<Result<HttpResponse, crate::search::http::SearchError>>, can_update: bool) -> (super::super::testing::Fixture, Arc<Core>) {
+        let f = super::super::testing::fixture_with(false, replies, can_update);
+        let core = Core::new(f.env.clone());
+        (f, core)
+    }
+
+    #[tokio::test]
+    async fn launch_opens_the_app_when_up_to_date_or_offline() {
+        let (_f, core) = core_with(vec![Ok(HttpResponse::new(200, release("v1.1.0", installer_name(), &"0".repeat(64))))], true);
+        assert_eq!(core.launch_update().await, LaunchOutcome::Open);
+        assert_eq!(core.launch_state(), LaunchStage::Opening);
+        assert_eq!(core.update_info().phase, Phase::UpToDate);
+        let (_f, core) = core_with(vec![Err(crate::search::http::SearchError::http("dns error", None, true))], true);
+        assert_eq!(core.launch_update().await, LaunchOutcome::Open, "без сети приложение открывается как обычно");
+        assert_eq!(core.update_info().phase, Phase::Idle);
+    }
+
+    #[tokio::test]
+    async fn launch_skip_opens_at_once_and_does_not_leave_checking() {
+        let (f, core) = core_with(vec![Ok(HttpResponse::new(200, release("v9.9.9", installer_name(), &"0".repeat(64))))], true);
+        core.skip_launch_update();
+        assert_eq!(core.launch_update().await, LaunchOutcome::Open);
+        assert_eq!(core.update_info().phase, Phase::Idle);
+        assert!(f.transport.urls().is_empty(), "проверка не начиналась");
+        let stages: Vec<Value> = f.events.0.lock().unwrap().iter().filter(|(n, _)| n == "launch-update").map(|(_, p)| p.clone()).collect();
+        assert_eq!(stages.first().unwrap()["stage"], "checking");
+        assert_eq!(stages.last().unwrap()["stage"], "opening");
+    }
+
+    #[tokio::test]
+    async fn launch_does_not_retry_the_same_version_in_a_loop() {
+        let (f, core) = core_with(vec![Ok(HttpResponse::new(200, release("v9.9.9", installer_name(), &"0".repeat(64))))], true);
+        f.env.patch_device(&json!({"launchInstallVersion": "9.9.9", "launchInstallAt": updates::stamp(&crate::time::now())}));
+        assert_eq!(core.launch_update().await, LaunchOutcome::Open);
+        assert_eq!(core.update_info().phase, Phase::Available, "обновление осталось доступным в настройках");
+        assert_eq!(f.transport.urls().len(), 1, "установщик не скачивался");
+    }
+
+    #[tokio::test]
+    async fn launch_without_self_update_only_checks() {
+        let (f, core) = core_with(vec![Ok(HttpResponse::new(200, release("v9.9.9", installer_name(), &"0".repeat(64))))], false);
+        assert!(!core.launch_check_wanted(false), "копия без автообновления не показывает заставку");
+        assert_eq!(core.launch_update().await, LaunchOutcome::Open);
+        assert_eq!(f.transport.urls().len(), 1);
+    }
+
+    #[test]
+    fn launch_check_follows_settings() {
+        let (f, core) = core_with(vec![], true);
+        assert_eq!(core.launch_check_wanted(false), !cfg!(e2e));
+        assert!(!core.launch_check_wanted(true), "запуск свёрнутым");
+        f.env.patch_device(&json!({"checkOnLaunch": false}));
+        assert!(!core.launch_check_wanted(false));
+        f.env.patch_device(&json!({"checkOnLaunch": true, "checkUpdates": false}));
+        assert!(!core.launch_check_wanted(false));
+    }
+
+    #[test]
+    fn idle_install_waits_for_ready_update_idle_computer_and_free_app() {
+        let (f, core) = core_with(vec![], true);
+        let long = Some(updates::IDLE_INSTALL_MINUTES * 60);
+        assert!(!core.idle_install_tick(long, false), "нечего ставить");
+        // Готовое обновление, но интерфейс занят или компьютером пользуются: не ставим.
+        {
+            let mut st = core.updates.lock().unwrap();
+            st.phase = Phase::Ready;
+            st.staged = None;
+        }
+        assert!(!core.idle_install_tick(long, false), "запись о скачанном файле обязательна");
+        core.set_ui_busy(true);
+        assert!(!core.idle_install_tick(long, true));
+        core.set_ui_busy(false);
+        assert!(!core.idle_install_tick(Some(60), true));
+        assert!(!core.idle_install_tick(None, true));
+        f.env.patch_device(&json!({"installWhenIdle": false}));
+        assert!(!core.idle_install_tick(long, true));
+        assert!(!f.env.paths.root.join("relaunch-hidden").exists());
+        // Копия без автообновления не ставит ничего.
+        let (_f2, plain) = core_with(vec![], false);
+        plain.updates.lock().unwrap().phase = Phase::Ready;
+        assert!(!plain.idle_install_tick(long, false));
+    }
+
+    #[test]
+    fn relaunch_hidden_mark_is_one_time_and_fresh_only() {
+        let (f, core) = core_with(vec![], true);
+        assert!(!core.take_relaunch_hidden());
+        let file = f.env.paths.root.join("relaunch-hidden");
+        std::fs::write(&file, updates::stamp(&crate::time::now())).unwrap();
+        assert!(core.take_relaunch_hidden());
+        assert!(!file.exists());
+        assert!(!core.take_relaunch_hidden(), "одноразовая");
+        std::fs::write(&file, updates::stamp(&(crate::time::now() - crate::time::hours(2)))).unwrap();
+        assert!(!core.take_relaunch_hidden(), "старая метка не прячет окно");
     }
 
     #[test]
