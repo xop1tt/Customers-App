@@ -211,8 +211,10 @@ def _read_metadata(message, tmp_path):
     (tmp_path / "message.txt").write_text(message, encoding="utf-8")
     out = tmp_path / "out"
     # Сеть в тесте не нужна: сообщение коммита уже лежит в файле, вызов gh заменён на пустую команду.
-    script = step["run"].replace('gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq \'.[0].commit.message\' > "$RUNNER_TEMP/message.txt"', "true")
+    script = re.sub(r'gh api "repos/\$REPO/pulls/\$PR_NUMBER/commits" --jq .* > "\$RUNNER_TEMP/message.txt"', "true", step["run"])
     assert script != step["run"], "шаг читает сообщение коммита через gh api"
+    # Ветка из нескольких коммитов или чужой коммит — метаданных нет, автослияние не включается.
+    assert 'length == 1 and .[0].author.login == "dependabot[bot]"' in step["run"]
     subprocess.run(["bash", "-c", script], env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
     line = [l for l in out.read_text(encoding="utf-8").splitlines() if l.startswith("updated-dependencies-json=")][-1]
     return json.loads(line.split("=", 1)[1])

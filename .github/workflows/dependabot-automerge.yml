@@ -50,7 +50,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq '.[0].commit.message' > "$RUNNER_TEMP/message.txt"
+          # Только PR из одного коммита самого Dependabot: если в ветку добавили что-то ещё, метаданные первого коммита
+          # не описывают изменения целиком, и автослияние не включается (пустые данные — решение «вручную»).
+          gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq 'if length == 1 and .[0].author.login == "dependabot[bot]" then .[0].commit.message else "" end' > "$RUNNER_TEMP/message.txt"
           json=$(python3 -c '
           import json, re, sys
           deps, cur = [], None
