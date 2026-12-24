@@ -72,5 +72,6 @@ Major-обновления вне групп приходят отдельным
 ## Ограничения
 
 * Раньше `dependabot-automerge.yml` был привязан к старому имени репозитория `xop1tt/Customers-App` и не срабатывал; теперь проверяется владелец, а не имя.
+* С 2026-12-08 настройки Actions разрешают только действия GitHub (`actions/*`, `github/*`). `dependabot-automerge.yml` использовал `dependabot/fetch-metadata` и с тех пор не запускался (startup_failure), автослияние не включалось ни разу. Теперь данные об обновлении берутся из блока `updated-dependencies` в сообщении коммита Dependabot, без сторонних действий; `tests/test_workflows.py` проверяет, что в workflow только действия GitHub (ADR-112).
 * Работа workflow на GitHub проверяется только реальными запусками: локально проверены синтаксис, политика автослияния и условия `tests/test_workflows.py`.
 * В `main` могла остаться устаревшая конфигурация CodeQL `swift` от старого Swift-приложения: сообщение «1 configuration not found» безвредно, отдельная проверка для Swift не нужна.

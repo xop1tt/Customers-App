@@ -12,7 +12,8 @@ name: Dependabot auto-merge
 # Если после нового коммита PR перестал подходить под политику, ранее включённое автослияние снимается.
 #
 # Безопасность: pull_request_target нужен, чтобы токен мог включить автослияние; код из PR при этом не выполняется
-# (нет checkout, данные PR используются только как значения окружения, а не подставляются в команды).
+# (нет checkout, данные PR используются только как значения окружения, а не подставляются в команды; сообщение
+# коммита Dependabot только читается и разбирается как текст).
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
@@ -38,10 +39,42 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # Данные об обновлении берутся из сообщения коммита Dependabot (блок «updated-dependencies»), без сторонних
+      # действий: с 2026-12-08 настройки Actions разрешают только действия GitHub (actions/*, github/*), и workflow
+      # с dependabot/fetch-metadata не запускался вовсе (startup_failure), автослияние не включалось.
       - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+        name: Read update metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq '.[0].commit.message' > "$RUNNER_TEMP/message.txt"
+          json=$(python3 -c '
+          import json, re, sys
+          deps, cur = [], None
+          block = False
+          for line in open(sys.argv[1], encoding="utf-8"):
+              line = line.rstrip()
+              if line.startswith("updated-dependencies:"):
+                  block = True
+                  continue
+              if not block:
+                  continue
+              m = re.match(r"^(- |  )([a-z-]+): (.*)$", line)
+              if not m:
+                  break
+              if m.group(1) == "- ":
+                  cur = {}
+                  deps.append(cur)
+              key = {"dependency-name": "dependencyName", "update-type": "updateType", "dependency-type": "dependencyType"}.get(m.group(2))
+              if key and cur is not None:
+                  cur[key] = m.group(3).strip().strip("\"\x27")
+          print(json.dumps(deps))
+          ' "$RUNNER_TEMP/message.txt")
+          echo "Зависимости: $json"
+          echo "updated-dependencies-json=$json" >> "$GITHUB_OUTPUT"
 
       - id: policy
         name: Evaluate update policy

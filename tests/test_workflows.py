@@ -180,6 +180,62 @@ def test_automerge_policy(deps, eco, allowed):
     assert _decide(deps, eco) is allowed
 
 
+DEPENDABOT_MESSAGE = """deps(npm-dev): bump the npm-dev group
+
+| Package | From | To |
+| --- | --- | --- |
+
+---
+updated-dependencies:
+- dependency-name: vitest
+  dependency-version: 4.2.1
+  dependency-type: direct:development
+  update-type: version-update:semver-patch
+  dependency-group: npm-dev
+- dependency-name: "@types/react"
+  dependency-version: 19.3.0
+  dependency-type: direct:development
+  update-type: version-update:semver-minor
+  dependency-group: npm-dev
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>
+"""
+
+
+def _read_metadata(message, tmp_path):
+    if not shutil.which("bash"):
+        pytest.skip("нужен bash")
+    wf = load("dependabot-automerge.yml")
+    step = next(s for s in wf["jobs"]["automerge"]["steps"] if s.get("id") == "meta")
+    (tmp_path / "message.txt").write_text(message, encoding="utf-8")
+    out = tmp_path / "out"
+    # Сеть в тесте не нужна: сообщение коммита уже лежит в файле, вызов gh заменён на пустую команду.
+    script = step["run"].replace('gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq \'.[0].commit.message\' > "$RUNNER_TEMP/message.txt"', "true")
+    assert script != step["run"], "шаг читает сообщение коммита через gh api"
+    subprocess.run(["bash", "-c", script], env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+    line = [l for l in out.read_text(encoding="utf-8").splitlines() if l.startswith("updated-dependencies-json=")][-1]
+    return json.loads(line.split("=", 1)[1])
+
+
+def test_automerge_reads_metadata_from_dependabot_commit(tmp_path):
+    deps = _read_metadata(DEPENDABOT_MESSAGE, tmp_path)
+    assert deps == [
+        {"dependencyName": "vitest", "dependencyType": "direct:development", "updateType": "version-update:semver-patch"},
+        {"dependencyName": "@types/react", "dependencyType": "direct:development", "updateType": "version-update:semver-minor"},
+    ]
+    assert _decide(deps) is True
+    assert _read_metadata("обычный коммит без метаданных", tmp_path) == []
+    assert _decide([]) is False, "без метаданных автослияние не включается"
+
+
+def test_workflows_use_only_github_actions():
+    # Настройки Actions разрешают только действия GitHub: стороннее действие не даёт workflow даже запуститься.
+    for f in WF.glob("*.yml"):
+        for owner in re.findall(r"uses:\s*([^/\s]+)/", f.read_text(encoding="utf-8")):
+            assert owner in {"actions", "github"}, f"{f.name}: {owner}"
+
+
 def test_automerge_workflow_guards():
     wf = load("dependabot-automerge.yml")
     job = wf["jobs"]["automerge"]
