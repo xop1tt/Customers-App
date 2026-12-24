@@ -25,6 +25,12 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 pub const MAIN: &str = "main";
+/// Окно-заставка с проверкой обновлений при запуске.
+pub const SPLASH: &str = "splash";
+
+/// Пока идёт проверка при запуске, главное окно не показывается (значок в трее, вторая копия, ссылка из браузера
+/// поднимают заставку). Открывается, когда проверка закончилась.
+static MAIN_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub struct TauriEvents(pub AppHandle);
 
@@ -72,6 +78,14 @@ fn notify(app: &AppHandle, payload: &Value) {
 }
 
 pub fn show_main(app: &AppHandle) {
+    if !MAIN_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) {
+        if let Some(w) = app.get_webview_window(SPLASH) {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        return;
+    }
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -307,6 +321,67 @@ fn follow_system_theme(app: &AppHandle) {
     }
 }
 
+// ------------------------------------------------------------------ обновления: заставка при запуске и установка в простое
+
+/// Небольшое окно без рамки, как у Discord: «Проверяем обновления…», загрузка, установка.
+fn open_splash(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
+    let window = tauri::WebviewWindowBuilder::new(app, SPLASH, tauri::WebviewUrl::App("index.html".into()))
+        .title(APP.product_name)
+        .inner_size(320.0, 380.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .shadow(true)
+        .center()
+        .focused(true)
+        .background_color(tauri::window::Color(0x1c, 0x1c, 0x1d, 0xff))
+        .build()?;
+    let core = core.clone();
+    // Закрыли заставку (Alt+F4, ⌘W) — то же, что «Запустить без обновления».
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { .. } = event {
+            core.skip_launch_update();
+        }
+    });
+    Ok(())
+}
+
+/// Проверка при запуске: пока она идёт, видна только заставка. Обновления нет — открывается главное окно,
+/// есть — оно скачивается и ставится, приложение перезапускается уже новой версией.
+fn run_launch_check(app: &AppHandle, core: &Arc<Core>) {
+    let (app, core) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        let started = std::time::Instant::now();
+        if core.launch_update().await == crate::app::update::LaunchOutcome::Installing {
+            return; // приложение закрывается само (событие exit-requested)
+        }
+        // Заставка не должна мелькнуть: показываем её хотя бы мгновение.
+        if let Some(rest) = std::time::Duration::from_millis(700).checked_sub(started.elapsed()) {
+            tokio::time::sleep(rest).await;
+        }
+        MAIN_ALLOWED.store(true, std::sync::atomic::Ordering::SeqCst);
+        show_main(&app);
+        if let Some(w) = app.get_webview_window(SPLASH) {
+            let _ = w.destroy();
+        }
+    });
+}
+
+/// Раз в минуту: скачанное обновление ставится, если за компьютером давно никого нет (как в Steam).
+fn start_idle_install_loop(app: &AppHandle, core: &Arc<Core>) {
+    let (app, core) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let hidden = app.get_webview_window(MAIN).map(|w| !w.is_visible().unwrap_or(true)).unwrap_or(false);
+            if core.idle_install_tick(crate::app::system::idle_seconds(), hidden) {
+                break;
+            }
+        }
+    });
+}
+
 /// Ссылка возврата из браузера (подтверждение почты, восстановление пароля).
 fn handle_deep_links(app: &AppHandle, core: &Arc<Core>, urls: Vec<String>) {
     let prefix = format!("{}://", APP.url_scheme);
@@ -382,6 +457,15 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         webview_autofill::enable(&w);
     }
 
+    // Проверка обновлений при запуске решается до ссылок из браузера: иначе ссылка покажет главное окно рядом с заставкой.
+    let minimized_launch = std::env::args().any(|a| a == "--minimized") && env.device_prefs().start_minimized;
+    // После установки в простое приложение открывается так же, как было: окно было в трее — остаётся в трее.
+    let hidden_launch = minimized_launch || core.take_relaunch_hidden();
+    let launch_check = core.launch_check_wanted(hidden_launch) && open_splash(&handle, &core).is_ok();
+    if launch_check {
+        MAIN_ALLOWED.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     // Ссылки возврата: приложение уже открыто (macOS) или запущено второй копией (Windows, через single-instance).
     {
         let (h, c) = (handle.clone(), core.clone());
@@ -399,7 +483,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.set_decorations(false);
     }
-    let minimized_launch = std::env::args().any(|a| a == "--minimized") && env.device_prefs().start_minimized;
+    start_idle_install_loop(&handle, &core);
     if let Some(window) = app.get_webview_window(MAIN) {
         let (h, c) = (handle.clone(), core.clone());
         window.on_window_event(move |event| {
@@ -422,7 +506,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         });
-        if !minimized_launch {
+        if launch_check {
+            run_launch_check(&handle, &core);
+        } else if !hidden_launch {
             show_main(&handle);
         }
     }
@@ -446,7 +532,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SPLASH]).build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(setup)
         .invoke_handler(crate::handler());

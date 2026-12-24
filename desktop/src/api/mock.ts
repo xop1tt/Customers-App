@@ -5,7 +5,7 @@ import { IN_TEST } from "./wsMock";
 import catalog from "../../src-tauri/data/osm_catalog.json";
 import type {
   AccountPrefs, BootInfo, DevicePrefs, DrivesState, Exclusion, ExclusionKind, Lead, OsmCategory, SearchSettings, SearchStatus, SessionInfo, Snapshot, SourceReport,
-  SyncStatus, UpdateInfo, WsState, AiChatReply,
+  SyncStatus, UpdateInfo, WsState, AiChatReply, LaunchStage,
 } from "./types";
 import { wsCall } from "./wsMock";
 import { teamCall } from "./chatMock";
@@ -122,7 +122,7 @@ let eventId = 1;
 const baseDevice: DevicePrefs = {
   accent: null, accentParts: {}, fontScale: 1, theme: "system", language: "system", uiScale: 1, navWidth: 260, navOpen: true, navHidden: false, inspectorWidth: 400, inspectorShown: true, compactRows: false, animations: true,
   sidebarHidden: [], sidebarHiddenSources: [], sidebarOrder: [], sidebarSourceOrder: [], sidebarCounts: true, sidebarSources: true, sidebarHover: true, sidebarCollapsed: [],
-  lightModeAuto: true, lightModeThreshold: 20, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: ago(3), backgroundDownload: true,
+  lightModeAuto: true, lightModeThreshold: 20, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: ago(3), backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true,
   lastSeenVersion: "1.1.0", closeToTray: true, startMinimized: false, launchAtLogin: false, trayHintShown: true, lastSection: "home",
   listSort: "score", listSortDescending: true, reportsOfferAfterCrash: true, reportsLogErrors: true, reportsIncludeLog: true, reportsLastSeen: null, legacyImported: true,
 };
@@ -191,6 +191,20 @@ let update: UpdateInfo = {
   phase: demo.has("update") ? "ready" : "idle", current: "1.1.0", canUpdate: true, available: demo.has("update") ? { version: "1.2.0", title: "Customers 1.2.0", notes: "• Новый интерфейс", page: null, size: 90_000_000 } : null,
   stagedVersion: demo.has("update") ? "1.2.0" : null, lastCheck: ago(3), releasesPage: "https://github.com/xop1tt/Customers-App/releases",
 };
+
+/** Заставка при запуске (`?splash`, `?splash=download`, `?splash=install`): этапы как у ядра. */
+let launch: LaunchStage = { stage: "checking" };
+let launchSkipped = false;
+if (demo.has("splash") && !IN_TEST) {
+  const mode = demo.get("splash");
+  const steps: LaunchStage[] =
+    mode === "download" ? [{ stage: "downloading", version: "1.2.0", size: 92_000_000 }] :
+    mode === "install" ? [{ stage: "installing", version: "1.2.0" }] :
+    mode === "check" ? [] :
+    [{ stage: "downloading", version: "1.2.0", size: 92_000_000 }, { stage: "installing", version: "1.2.0" }, { stage: "opening" }];
+  if (mode === "download" || mode === "install") launch = steps[0]!;
+  else steps.forEach((st, i) => setTimeout(() => { if (!launchSkipped) { launch = st; emit("launch-update", st); } }, 1500 * (i + 1)));
+}
 
 const sync = (): SyncStatus => ({ enabled: cloud, kind: "idle", message: null, lastSync: ago(0.2), pending: 0 });
 
@@ -487,6 +501,15 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
       return 0;
     case "update_info":
       return update;
+    case "launch_state":
+      return launch;
+    case "launch_skip":
+      launchSkipped = true;
+      launch = { stage: "opening" };
+      emit("launch-update", launch);
+      return null;
+    case "set_ui_busy":
+      return null;
     case "check_updates":
       // Как ядро: сначала «checking», ответ сервера приходит не мгновенно.
       update = { ...update, phase: "checking" };

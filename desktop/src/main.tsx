@@ -8,6 +8,9 @@ import { createRoot } from "react-dom/client";
 import { initBackend } from "./api/backend";
 import { App } from "./app/App";
 import { TitleBar } from "./app/TitleBar";
+import { Splash } from "./app/Splash";
+import { isTauri } from "./api/backend";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyTheme, resolveTheme, systemIsDark } from "./lib/theme";
 import { getLanguage, subscribeLanguage } from "./lib/i18n";
 
@@ -42,7 +45,18 @@ function Title() {
   return <TitleBar key={lang} />;
 }
 
+/** Окно заставки при запуске (`splash`); в браузере — демо по флагу `?splash`. */
+function isSplashWindow(): boolean {
+  if (isTauri) return getCurrentWindow().label === "splash";
+  return new URLSearchParams(location.search).has("splash");
+}
+
 void initBackend().then(() => {
+  if (isSplashWindow()) {
+    document.body.classList.add("splash-window");
+    createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode><Splash /></StrictMode>);
+    return;
+  }
   const bar = document.getElementById("titlebar");
   if (bar) createRoot(bar).render(<StrictMode><Title /></StrictMode>);
   createRoot(document.getElementById("root") as HTMLElement).render(
