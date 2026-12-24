@@ -438,13 +438,24 @@ impl Core {
         if !self.env.can_update || cfg!(e2e) {
             return false;
         }
-        let (ready, ui_busy) = {
+        let (staged, ui_busy) = {
             let st = self.updates.lock().unwrap();
-            (st.phase == Phase::Ready && st.staged.is_some(), st.ui_busy)
+            (st.staged.clone().filter(|_| st.phase == Phase::Ready), st.ui_busy)
         };
+        let ready = staged.is_some();
         let searching = self.session().map(|s| s.search_status().running).unwrap_or(false);
         if !updates::should_install_when_idle(self.env.device_prefs().install_when_idle, ready, idle_secs, ui_busy || searching) {
             return false;
+        }
+        // Та же защита от цикла, что при запуске: не встало меньше часа назад — не повторяем.
+        let version = staged.as_ref().and_then(|s| AppVersion::parse(&s.version));
+        let prefs = self.env.device_prefs();
+        let last_at = prefs.launch_install_at.as_deref().and_then(parse_date);
+        if let Some(v) = &version {
+            if !updates::may_install_at_launch(v, prefs.launch_install_version.as_deref(), last_at, crate::time::now()) {
+                return false;
+            }
+            self.env.patch_device(&json!({"launchInstallVersion": v.to_string(), "launchInstallAt": updates::stamp(&crate::time::now())}));
         }
         if window_hidden {
             let _ = std::fs::write(self.relaunch_hidden_file(), updates::stamp(&crate::time::now()));
@@ -744,6 +755,14 @@ mod tests {
         f.env.patch_device(&json!({"installWhenIdle": false}));
         assert!(!core.idle_install_tick(long, true));
         assert!(!f.env.paths.root.join("relaunch-hidden").exists());
+        // Недавняя неудачная попытка той же версии: не перезапускаемся по кругу.
+        {
+            let mut st = core.updates.lock().unwrap();
+            st.staged = Some(StagedRecord { version: "9.9.9".into(), path: "/nonexistent".into(), title: "t".into(), notes: "n".into() });
+        }
+        f.env.patch_device(&json!({"installWhenIdle": true, "launchInstallVersion": "9.9.9", "launchInstallAt": updates::stamp(&crate::time::now())}));
+        assert!(!core.idle_install_tick(long, true));
+        assert!(!f.env.paths.root.join("relaunch-hidden").exists());
         // Копия без автообновления не ставит ничего.
         let (_f2, plain) = core_with(vec![], false);
         plain.updates.lock().unwrap().phase = Phase::Ready;
@@ -754,6 +773,7 @@ mod tests {
     fn relaunch_hidden_mark_is_one_time_and_fresh_only() {
         let (f, core) = core_with(vec![], true);
         assert!(!core.take_relaunch_hidden());
+        std::fs::create_dir_all(&f.env.paths.root).unwrap();
         let file = f.env.paths.root.join("relaunch-hidden");
         std::fs::write(&file, updates::stamp(&crate::time::now())).unwrap();
         assert!(core.take_relaunch_hidden());

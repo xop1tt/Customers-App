@@ -9,6 +9,8 @@ describe("занятость интерфейса", () => {
     expect(isUiBusy()).toBe(false);
     document.body.innerHTML = `<div role="dialog" aria-modal="true">Настройки</div>`;
     expect(isUiBusy()).toBe(true);
+    document.body.innerHTML = `<section role="dialog" aria-label="Чат"><button>ок</button></section>`;
+    expect(isUiBusy()).toBe(true);
     document.body.innerHTML = `<input id="f"><button id="b">ok</button>`;
     (document.getElementById("b") as HTMLElement).focus();
     expect(isUiBusy()).toBe(false);

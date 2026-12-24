@@ -2,7 +2,8 @@
 // или курсор стоит в поле ввода. Тогда приложение не перезапускается само, даже если за компьютером никого нет:
 // несохранённый ввод не должен пропасть.
 
-const OPEN_LAYER = "[role='dialog'][aria-modal='true'], .scrim, .settings-scrim";
+// Любое окно: и модальное (настройки, мастер), и немодальное (чат, панель рабочего пространства) — в нём может быть ввод.
+const OPEN_LAYER = "[role='dialog'], .scrim, .settings-scrim";
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
 
 export function isUiBusy(doc: Document = document): boolean {

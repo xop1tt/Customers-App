@@ -350,7 +350,6 @@ fn open_splash(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
 /// Проверка при запуске: пока она идёт, видна только заставка. Обновления нет — открывается главное окно,
 /// есть — оно скачивается и ставится, приложение перезапускается уже новой версией.
 fn run_launch_check(app: &AppHandle, core: &Arc<Core>) {
-    MAIN_ALLOWED.store(false, std::sync::atomic::Ordering::SeqCst);
     let (app, core) = (app.clone(), core.clone());
     tauri::async_runtime::spawn(async move {
         let started = std::time::Instant::now();
@@ -458,6 +457,15 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         webview_autofill::enable(&w);
     }
 
+    // Проверка обновлений при запуске решается до ссылок из браузера: иначе ссылка покажет главное окно рядом с заставкой.
+    let minimized_launch = std::env::args().any(|a| a == "--minimized") && env.device_prefs().start_minimized;
+    // После установки в простое приложение открывается так же, как было: окно было в трее — остаётся в трее.
+    let hidden_launch = minimized_launch || core.take_relaunch_hidden();
+    let launch_check = core.launch_check_wanted(hidden_launch) && open_splash(&handle, &core).is_ok();
+    if launch_check {
+        MAIN_ALLOWED.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     // Ссылки возврата: приложение уже открыто (macOS) или запущено второй копией (Windows, через single-instance).
     {
         let (h, c) = (handle.clone(), core.clone());
@@ -475,10 +483,6 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.set_decorations(false);
     }
-    let minimized_launch = std::env::args().any(|a| a == "--minimized") && env.device_prefs().start_minimized;
-    // После установки в простое приложение открывается так же, как было: окно было в трее — остаётся в трее.
-    let hidden_launch = minimized_launch || core.take_relaunch_hidden();
-    let launch_check = core.launch_check_wanted(hidden_launch) && open_splash(&handle, &core).is_ok();
     start_idle_install_loop(&handle, &core);
     if let Some(window) = app.get_webview_window(MAIN) {
         let (h, c) = (handle.clone(), core.clone());
