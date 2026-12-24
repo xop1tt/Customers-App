@@ -43,10 +43,9 @@ def test_no_data_files_tracked():
         assert pattern in gi
 
 
-def test_automerge_only_for_dependabot_patch_minor_without_checkout():
+def test_automerge_only_for_dependabot_without_checkout():
     text = (WF / "dependabot-automerge.yml").read_text(encoding="utf-8")
-    assert "dependabot[bot]" in text and "semver-patch" in text and "semver-minor" in text
-    assert "semver-major" not in text and "actions/checkout" not in text
+    assert "dependabot[bot]" in text and "actions/checkout" not in text
 
 
 def test_elevated_permissions_only_in_expected_jobs():
@@ -145,35 +144,21 @@ def dep(name, kind, dev=False, eco=None):
 @pytest.mark.parametrize(
     "deps,eco,allowed",
     [
+        # Решение Maksim 2026-12-24 (ADR-112): сливается всё, что прислал Dependabot, после обязательных проверок.
         ([dep("zod", "patch")], "npm_and_yarn", True),
-        ([dep("serde", "patch", eco="cargo")], "cargo", True),
-        ([dep("vitest", "minor", dev=True)], "npm_and_yarn", True),
-        ([dep("actions/cache", "minor")], "github_actions", True),
-        ([dep("actions/cache", "patch")], "github_actions", True),
-        ([dep("react", "minor")], "npm_and_yarn", True),             # minor любых зависимостей — после зелёных проверок
-        ([dep("serde", "minor", eco="cargo")], "cargo", True),
-        ([dep("pytest", "minor", dev=True)], "pip", True),
-        ([dep("typescript", "minor", dev=True)], "npm_and_yarn", True),
-        ([dep("vite", "minor", dev=True)], "npm_and_yarn", True),
-        ([dep("tauri", "minor", eco="cargo")], "cargo", False),
-        ([dep("rusqlite", "minor", eco="cargo")], "cargo", False),
-        ([dep("tokio-rustls", "minor", eco="cargo")], "cargo", False),   # TLS — вручную
-        ([dep("rustls", "patch", eco="cargo")], "cargo", False),
-        ([dep("hyper-rustls", "minor", eco="cargo")], "cargo", False),   # любой *-rustls
-        ([dep("rustls-pki-types", "patch", eco="cargo")], "cargo", False),
-        ([dep("actions/checkout", "major")], "github_actions", False),  # major — всегда вручную
-        ([dep("serde", "major", eco="cargo")], "cargo", False),
-        ([dep("tauri", "patch", eco="cargo")], "cargo", False),     # Tauri никогда автоматически
-        ([dep("tauri-plugin-dialog", "patch", eco="cargo")], "cargo", False),
-        ([dep("@tauri-apps/api", "patch")], "npm_and_yarn", False),
-        ([dep("@tauri-apps/cli", "minor", dev=True)], "npm_and_yarn", False),
-        ([dep("rusqlite", "patch", eco="cargo")], "cargo", False),   # база и криптография — вручную
-        ([dep("sha2", "patch", eco="cargo")], "cargo", False),
-        ([dep("foo", "major")], "npm_and_yarn", False),
-        ([{"dependencyName": "foo", "updateType": "version-update:semver-unknown", "dependencyType": "direct:production"}], "npm_and_yarn", False),
-        ([dep("a", "patch"), dep("tauri", "patch", eco="cargo")], "cargo", False),  # одна запрещённая зависимость запрещает всю группу
-        ([dep("a", "patch"), dep("b", "patch")], "npm_and_yarn", True),
+        ([dep("react", "minor")], "npm_and_yarn", True),
+        ([dep("serde", "major", eco="cargo")], "cargo", True),
+        ([dep("actions/checkout", "major")], "github_actions", True),
+        ([dep("tauri", "patch", eco="cargo")], "cargo", True),
+        ([dep("@tauri-apps/api", "minor")], "npm_and_yarn", True),
+        ([dep("rusqlite", "minor", eco="cargo")], "cargo", True),
+        ([dep("rustls", "patch", eco="cargo")], "cargo", True),
+        ([dep("a", "patch"), dep("tauri", "major", eco="cargo")], "cargo", True),
+        # Без данных об обновлении (не один коммит, чужой коммит, испорченный блок) — только вручную.
         ([], "npm_and_yarn", False),
+        ([{"dependencyName": "", "updateType": "version-update:semver-patch"}], "npm_and_yarn", False),
+        ([{"dependencyName": "foo"}], "npm_and_yarn", False),
+        ([dep("a", "patch"), {"dependencyName": "b", "updateType": "что-то другое"}], "npm_and_yarn", False),
     ],
 )
 def test_automerge_policy(deps, eco, allowed):
