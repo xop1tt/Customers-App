@@ -65,7 +65,7 @@ function SourceEditor({ meta, settings, hasVk }: { meta: SourceMeta; settings: S
     case "rss":
       return (
         <>
-          <Group title="Ленты">
+          <Group title="Ленты" isNew="2026-12-source-rss">
             <SourceList label="Ленты" values={settings.rss.feeds} items={settings.rss.items} onChange={(feeds, items) => set((s) => { s.rss.feeds = feeds; s.rss.items = items; })} normalize={feedUrl} placeholder="Адрес ленты, например https://www.fl.ru/rss/all.xml" emptyText="Лент пока нет." onRejected={rejectedToast("ссылки")} />
           </Group>
           <Group title="Ключевые слова" note="Если слова заданы, берутся только записи, где встречается хотя бы одно из них. Пусто: подходят все записи.">
@@ -77,7 +77,7 @@ function SourceEditor({ meta, settings, hasVk }: { meta: SourceMeta; settings: S
     case "telegram":
       return (
         <>
-          <Group title="Каналы" note="Нужны публичные каналы с веб-просмотром (t.me/s/…). Можно вставить ссылку или имя через @.">
+          <Group title="Каналы" isNew="2026-12-source-telegram" note="Нужны публичные каналы с веб-просмотром (t.me/s/…). Можно вставить ссылку или имя через @.">
             <SourceList label="Каналы" values={settings.telegram.channels} items={settings.telegram.items} prefix="@" onChange={(channels, items) => set((s) => { s.telegram.channels = channels; s.telegram.items = items; })} normalize={telegramChannel} placeholder="@канал или https://t.me/канал" emptyText="Каналов пока нет." onRejected={rejectedToast("каналы")} />
           </Group>
           <Group title="Ключевые слова">
@@ -95,7 +95,7 @@ function SourceEditor({ meta, settings, hasVk }: { meta: SourceMeta; settings: S
           <Group title="Сервисный ключ VK" note="Бесплатный ключ приложения создаётся на dev.vk.com. Ключ хранится только на этом устройстве в защищённом хранилище.">
             <VkToken hasToken={hasVk} />
           </Group>
-          <Group title="Сообщества">
+          <Group title="Сообщества" isNew="2026-12-source-vk">
             <SourceList label="Сообщества" values={settings.vk.communities} items={settings.vk.items} onChange={(communities, items) => set((s) => { s.vk.communities = communities; s.vk.items = items; })} normalize={vkCommunity} placeholder="Ссылка или короткое имя сообщества" emptyText="Сообществ пока нет." onRejected={rejectedToast("сообщества")} />
           </Group>
           <Group title="Ключевые слова">

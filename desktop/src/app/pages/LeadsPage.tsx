@@ -54,7 +54,7 @@ export function LeadsPage() {
   }, [rowH]);
 
   // ---- выбор
-  const choose = (l: Lead, e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+  const choose = (l: Lead, e: { shiftKey: boolean; ctrlKey: boolean }) => {
     const index = rows.findIndex((r) => r.id === l.id);
     if (e.shiftKey && anchor) {
       const a = rows.findIndex((r) => r.id === anchor);
@@ -63,7 +63,7 @@ export function LeadsPage() {
         return select(rows.slice(from, to + 1).map((r) => r.id));
       }
     }
-    if (e.metaKey || e.ctrlKey) {
+    if (e.ctrlKey) {
       return select(selected.has(l.id) ? selection.filter((x) => x !== l.id) : [...selection, l.id], l.id);
     }
     select([l.id], l.id);
@@ -71,7 +71,7 @@ export function LeadsPage() {
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    const mod = e.metaKey || e.ctrlKey;
+    const mod = e.ctrlKey;
     const cur = anchor ? rows.findIndex((r) => r.id === anchor) : -1;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();

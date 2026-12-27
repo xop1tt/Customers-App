@@ -1,5 +1,5 @@
 //! Сведения о системе: питание (для облегчённого режима), время простоя (установка обновлений, пока компьютером
-//! не пользуются) и запрет засыпания на время поиска.
+//! не пользуются), режим «Не беспокоить» Windows и запрет засыпания на время поиска.
 
 use serde::Serialize;
 
@@ -68,6 +68,20 @@ pub fn idle_seconds() -> Option<u64> {
     None
 }
 
+/// Включён ли в Windows режим «Не беспокоить»: вручную, по расписанию Windows или на время сеанса фокусировки.
+/// None — система не сообщает: свойство есть только в обновлённой Windows 11, в Windows 10 его нет.
+#[cfg(windows)]
+pub fn do_not_disturb() -> Option<bool> {
+    use windows::UI::Notifications::{ToastNotificationManager, ToastNotificationMode};
+    let mode = ToastNotificationManager::GetDefault().and_then(|m| m.NotificationMode()).ok()?;
+    Some(mode != ToastNotificationMode::Unrestricted)
+}
+
+#[cfg(not(windows))]
+pub fn do_not_disturb() -> Option<bool> {
+    None
+}
+
 /// Не даёт системе усыпить поиск, когда окно закрыто или свёрнуто (сон на Windows).
 /// Действует, пока объект жив.
 pub struct KeepAwake {
@@ -130,5 +144,20 @@ mod tests {
         let _guard = KeepAwake::new();
         let _ = power_state();
         let _ = idle_seconds();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_11_reports_do_not_disturb() {
+        let build: u32 = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+            .ok()
+            .and_then(|b| b.parse().ok())
+            .unwrap_or(0);
+        let mode = do_not_disturb();
+        println!("сборка Windows {build}, «Не беспокоить»: {mode:?}");
+        // Сборка 26100 — Windows 11 24H2 и Server 2025: свойство там есть всегда.
+        assert!(build < 26100 || mode.is_some(), "Windows {build} должна сообщать о режиме");
     }
 }

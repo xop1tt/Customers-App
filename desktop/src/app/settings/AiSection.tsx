@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { AI_GROUPS, AI_PROVIDERS, type AiMode, type AiProvider, isLocalUrl } from "../../lib/hub";
 import { AI_TOOLS } from "../../lib/aiTools";
-import { Button, Checkbox, Group, Notice, PasswordInput, Select, SettingRow, Switch, TextArea, TextInput } from "../../ui/kit";
+import { Button, Group, Notice, PasswordInput, Select, SettingRow, Switch, TextArea, TextInput } from "../../ui/kit";
 import { saveAi, useAiCaps, useHub } from "../../state/hub";
 import type { AiCaps } from "../../api/types";
 
@@ -102,7 +102,7 @@ export function AiSection() {
         </SettingRow>
         {AI_GROUPS.map((g) => (
           <SettingRow key={g.id} title={g.title} hint={g.hint}>
-            <Checkbox checked={ai.allow.includes(g.id)} onChange={(v) => toggleGroup(g.id, v)} label={`Разрешить: ${g.title}`} />
+            <Switch checked={ai.allow.includes(g.id)} onChange={(v) => toggleGroup(g.id, v)} label={`Разрешить: ${g.title}`} />
           </SettingRow>
         ))}
         <SettingRow title="Уведомлять об Ai" hint="Сообщать, когда модель закончила или ждёт вашего ответа (подтверждения действия). Если окно не на виду — системным уведомлением, если вы в другом разделе при закрытом чате — подсказкой. Пока чат открыт перед вами, уведомлений нет.">
