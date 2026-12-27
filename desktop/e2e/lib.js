@@ -74,7 +74,7 @@ const E2E = (() => {
     if ($(".settings")) return $(".settings");
     const btn = $(".account-btn");
     if (!btn) {
-      // Панель разделов скрыта (узкое окно): то же самое делает сочетание ⌘/Ctrl+, .
+      // Панель разделов скрыта (узкое окно): то же самое делает сочетание Ctrl+, .
       document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
       return waitFor(() => $(".settings"), "окно настроек");
     }

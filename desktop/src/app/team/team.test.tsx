@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => { window.history.replaceState({}, "", "/?team"); });
 
+import { api } from "../../api";
 import { resetChatMock } from "../../api/chatMock";
 import { resetWsMock, setWsMockRole } from "../../api/wsMock";
-import { isMuted, loadPrefs, shouldToast } from "../../lib/notifyPrefs";
+import { DEFAULT_PREFS, isMuted, loadPrefs, savePrefs, shouldToast } from "../../lib/notifyPrefs";
 import { getState, setState } from "../../state/store";
+import { pollChat } from "../../state/team";
 import { App } from "../App";
 
 afterEach(cleanup);
@@ -231,6 +233,32 @@ describe("колокольчик: правый клик", () => {
     fireEvent.contextMenu(within(n).getByRole("button", { name: "Уведомления отключены" }));
     fireEvent.click(within(await screen.findByRole("menuitem", { name: /Включить уведомления/ })).getByRole("button"));
     expect(isMuted(loadPrefs())).toBe(false);
+  });
+});
+
+describe("подсказки и «Не беспокоить» Windows", () => {
+  afterEach(() => { savePrefs({ ...DEFAULT_PREFS }); vi.restoreAllMocks(); });
+
+  it("в режиме «Как в Windows» подсказка молчит, пока режим включён, и показывается, когда выключен или неизвестен", async () => {
+    await nav();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const poll = await api.wsChatPoll();
+    const fresh = [{ conversation_id: "c-dnd", kind: "direct", title: null, author_name: "Вера Ким", body: "проверка режима" }] as unknown as typeof poll.fresh;
+    vi.spyOn(api, "wsChatPoll").mockResolvedValue({ ...poll, fresh, freshNotifications: [] });
+    const dnd = vi.spyOn(api, "doNotDisturb").mockResolvedValue(true);
+    const shown = () => getState().toasts.filter((t) => t.text.includes("проверка режима")).length;
+    savePrefs({ ...DEFAULT_PREFS, quiet: true, quietMode: "windows" });
+    setState({ toasts: [] });
+    await pollChat();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(dnd).toHaveBeenCalled();
+    expect(shown()).toBe(0);
+    dnd.mockResolvedValue(false);
+    await pollChat();
+    await waitFor(() => expect(shown()).toBe(1));
+    dnd.mockRejectedValue(new Error("нет ответа"));
+    await pollChat();
+    await waitFor(() => expect(shown()).toBe(2));
   });
 });
 

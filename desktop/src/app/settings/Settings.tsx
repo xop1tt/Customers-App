@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "../../ui/icons";
 import { IconButton, SubContext } from "../../ui/kit";
 import { subsectionsOf } from "./subsections";
-import { markSettingsSeen, sectionIsNew, subIsNew, useUnseenSettings } from "../../lib/newSettings";
+import { endSettingsVisit, markSettingsSeen, sectionIsNew, subIsNew, useUnseenSettings } from "../../lib/newSettings";
 import { type SettingsSection, openSettings, setState, useStore } from "../../state/store";
 import { Appearance, SystemSection } from "./Appearance";
 import { NotificationsSection, SearchSection } from "./SearchSection";
@@ -70,7 +70,7 @@ export function Settings() {
   const subs = subsectionsOf(current.id, true);
   const activeSub = subs.find((x) => x.id === sub)?.id ?? subs[0]?.id ?? null;
   // Открытый раздел или подраздел перестаёт считаться новым.
-  useEffect(() => { if (section) markSettingsSeen(current.id, subs.length > 1 ? activeSub : null); }, [section, current.id, activeSub, subs.length]);
+  useEffect(() => { if (section) markSettingsSeen(current.id, subs.length > 1 ? activeSub : null); else endSettingsVisit(); }, [section, current.id, activeSub, subs.length]);
   if (!section) return null;
   const hasUpdate = update && ["available", "ready", "downloading"].includes(update.phase);
   return createPortal(
