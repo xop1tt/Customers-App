@@ -507,6 +507,36 @@ pub fn stamp(d: &Timestamp) -> String {
     format_date(d)
 }
 
+// ------------------------------------------------------------------ проверка при запуске и установка в простое
+
+/// Сколько ждать ответа GitHub при запуске: дольше окно-заставка не держит, приложение открывается как обычно.
+pub const LAUNCH_CHECK_TIMEOUT_SECS: u64 = 8;
+/// Через сколько минут без действий за компьютером скачанное обновление ставится само.
+pub const IDLE_INSTALL_MINUTES: u64 = 15;
+/// Повторная попытка поставить ту же версию при запуске — не раньше, чем через час (защита от цикла перезапусков).
+pub const LAUNCH_RETRY_MINUTES: i64 = 60;
+
+/// Показывать ли окно-заставку с проверкой обновлений при запуске.
+/// Не показывается, если копия не обновляется сама (отладка, ручная сборка), проверки выключены
+/// или приложение запущено свёрнутым (автозапуск с системой, перезапуск после установки в простое).
+pub fn launch_check_wanted(can_update: bool, check_updates: bool, check_on_launch: bool, hidden_launch: bool) -> bool {
+    can_update && check_updates && check_on_launch && !hidden_launch
+}
+
+/// Можно ли ставить версию при запуске: та же версия уже ставилась меньше часа назад и не встала — не повторяем.
+pub fn may_install_at_launch(version: &AppVersion, last_version: Option<&str>, last_at: Option<Timestamp>, now: Timestamp) -> bool {
+    match (last_version, last_at) {
+        (Some(v), Some(at)) if v == version.to_string() => now.duration_since(at) >= crate::time::minutes(LAUNCH_RETRY_MINUTES),
+        _ => true,
+    }
+}
+
+/// Пора ли поставить скачанное обновление само: включено, оно готово, за компьютером давно никого нет
+/// и приложение ничем не занято (идёт поиск, открыто окно с вводом). `idle_secs` — None, если система не сообщает.
+pub fn should_install_when_idle(enabled: bool, ready: bool, idle_secs: Option<u64>, busy: bool) -> bool {
+    enabled && ready && !busy && idle_secs.map(|s| s >= IDLE_INSTALL_MINUTES * 60).unwrap_or(false)
+}
+
 // ------------------------------------------------------------------ описание релиза: Markdown → обычный текст
 
 static RE_COMMENT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
@@ -847,6 +877,36 @@ mod tests {
         assert_eq!(normalized_interval(Some(6)), 6);
         assert_eq!(normalized_interval(Some(5)), 24);
         assert_eq!(normalized_interval(None), 24);
+    }
+
+    #[test]
+    fn launch_check_only_for_visible_updatable_launch() {
+        assert!(launch_check_wanted(true, true, true, false));
+        assert!(!launch_check_wanted(false, true, true, false), "копия без автообновления");
+        assert!(!launch_check_wanted(true, false, true, false), "проверки выключены");
+        assert!(!launch_check_wanted(true, true, false, false), "проверка при запуске выключена");
+        assert!(!launch_check_wanted(true, true, true, true), "запуск свёрнутым");
+    }
+
+    #[test]
+    fn launch_install_is_not_retried_in_a_loop() {
+        let now = crate::time::now();
+        let ver = v("1.2.0");
+        assert!(may_install_at_launch(&ver, None, None, now));
+        assert!(!may_install_at_launch(&ver, Some("1.2.0"), Some(now - crate::time::minutes(5)), now));
+        assert!(may_install_at_launch(&ver, Some("1.2.0"), Some(now - crate::time::minutes(61)), now));
+        assert!(may_install_at_launch(&ver, Some("1.1.0"), Some(now - crate::time::minutes(5)), now), "другая версия");
+    }
+
+    #[test]
+    fn idle_install_needs_long_idle_and_free_app() {
+        let long = Some(IDLE_INSTALL_MINUTES * 60);
+        assert!(should_install_when_idle(true, true, long, false));
+        assert!(!should_install_when_idle(true, true, Some(IDLE_INSTALL_MINUTES * 60 - 1), false));
+        assert!(!should_install_when_idle(true, true, None, false), "система не сообщает время простоя");
+        assert!(!should_install_when_idle(true, true, long, true), "приложение занято");
+        assert!(!should_install_when_idle(true, false, long, false), "обновление не скачано");
+        assert!(!should_install_when_idle(false, true, long, false), "выключено");
     }
 
     #[test]

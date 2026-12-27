@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import type { UpdateInfo } from "../../api/types";
-import { setState } from "../../state/store";
+import { getState, setState } from "../../state/store";
 import { UpdatesSection } from "./SystemSections";
 
 const info = (phase: UpdateInfo["phase"]): UpdateInfo =>
@@ -55,5 +55,32 @@ describe("проверка обновлений", () => {
     const btn = screen.getByRole("button", { name: /Проверяем…/ });
     expect(btn).toBeDisabled();
     expect(btn.querySelector(".spinner")).not.toBeNull();
+  });
+
+  it("проверка при запуске и установка в простое включены по умолчанию и выключаются", async () => {
+    vi.spyOn(api, "recentReleases").mockResolvedValue([]);
+    vi.spyOn(api, "updateIntervals").mockResolvedValue([]);
+    const patch = vi.spyOn(api, "patchDevicePrefs").mockImplementation(async (c) => ({ ...getState().device, ...c }));
+    setState({ update: info("idle") });
+    render(<UpdatesSection />);
+    const onLaunch = screen.getByRole("switch", { name: "Проверять при запуске" });
+    const idle = screen.getByRole("switch", { name: "Устанавливать, пока компьютером не пользуются" });
+    expect(onLaunch).toHaveAttribute("aria-checked", "true");
+    expect(idle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(onLaunch);
+    await waitFor(() => expect(patch).toHaveBeenCalledWith({ checkOnLaunch: false }));
+    fireEvent.click(idle);
+    await waitFor(() => expect(patch).toHaveBeenCalledWith({ installWhenIdle: false }));
+    setState({ device: { ...getState().device, checkOnLaunch: true, installWhenIdle: true } });
+  });
+
+  it("без автоматических проверок нет и проверки при запуске", () => {
+    vi.spyOn(api, "recentReleases").mockResolvedValue([]);
+    vi.spyOn(api, "updateIntervals").mockResolvedValue([]);
+    setState({ update: info("idle"), device: { ...getState().device, checkUpdates: false } });
+    render(<UpdatesSection />);
+    expect(screen.getByRole("switch", { name: "Проверять при запуске" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Устанавливать, пока компьютером не пользуются" })).toBeEnabled();
+    setState({ device: { ...getState().device, checkUpdates: true } });
   });
 });

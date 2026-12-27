@@ -5,7 +5,7 @@ import type {
   PortableState,
   AccountPrefs, AuthCallback, CallAppInfo, SessionInfo, BackupFile, BootInfo, CrashReport, CrmReport, CrmState, DevicePrefs, DrivesState, ExportFieldInfo,
   LeadEvent, MailAccount, MailProviderInfo, MailState, PathsInfo, PowerState, ReleaseSummary, SearchOverview, SearchSettings,
-  SearchStatus, Snapshot, SyncStatus, UpdateInfo, WhatsNew,
+  SearchStatus, Snapshot, SyncStatus, UpdateInfo, WhatsNew, LaunchStage,
   CrmRecord, WsAuditItem, WsAuditQuery, WsCard, WsCollection, WsConflict, WsConverted, WsInvitation, WsIncoming, WsInvite, WsOp, WsQuery, WsPresence, WsRoles, WsState, TeamMember, MemberPatch, ChatPoll, Department, RecordScope,
   AiCaps, AiChatReply, ImportBatch, ImportFile, ImportOptions, ImportPreview, ImportResult, StageChange, CrmExportField, CrmExportRequest, CrmMergeInfo, CrmMergeRequest,
 } from "./types";
@@ -188,6 +188,11 @@ export const api = {
   checkUpdates: () => call<UpdateInfo>("check_updates"),
   prepareUpdate: () => call<UpdateInfo>("prepare_update"),
   installUpdate: () => call("install_update"),
+  /** Заставка при запуске: текущий этап и «Запустить без обновления». */
+  launchState: () => call<LaunchStage>("launch_state"),
+  launchSkip: () => call("launch_skip"),
+  /** Открыто окно или идёт ввод: установка обновления в простое ждёт. */
+  setUiBusy: (busy: boolean) => call("set_ui_busy", { busy }),
   recentReleases: () => call<ReleaseSummary[]>("recent_releases"),
   whatsNew: () => call<WhatsNew>("whats_new"),
   markWhatsNewSeen: () => call("mark_whats_new_seen"),

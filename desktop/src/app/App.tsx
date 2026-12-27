@@ -5,6 +5,8 @@ import { isLeadList } from "../lib/leads";
 import { applyAccent, applyFontScale, applyTheme, resolveTheme, systemIsDark } from "../lib/theme";
 import { resolveLanguage, setLanguage, systemLanguage } from "../lib/i18n";
 import { BASE_AUTO } from "../lib/autoScale";
+import { watchUiBusy } from "../lib/uiBusy";
+import { isTauri } from "../api/backend";
 import { isHidden } from "../lib/visibility";
 import { copyText, isMac, readText } from "../lib/platform";
 import { Icon } from "../ui/icons";
@@ -69,6 +71,8 @@ export function App() {
 
   useEffect(() => { void boot(); }, []);
   useEffect(() => installInputContextMenu(readText, copyText), []);
+  // Открытое окно или ввод в поле: ядро не ставит обновление «в простое», пока это так.
+  useEffect(() => (isTauri ? watchUiBusy((busy) => void api.setUiBusy(busy).catch(() => {})) : undefined), []);
   useEffect(() => {
     // Тема: свой выбор или тема системы (следим за её сменой).
     const media = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;

@@ -72,6 +72,13 @@ pub struct DevicePrefs {
     pub update_check_hours: u32,
     pub last_update_check: Option<String>,
     pub background_download: bool,
+    /// При каждом запуске показывать заставку с проверкой обновлений и ставить найденное (как Steam и Discord).
+    pub check_on_launch: bool,
+    /// Ставить скачанное обновление само, пока компьютером не пользуются.
+    pub install_when_idle: bool,
+    /// Последняя попытка поставить обновление при запуске: версия и время. Защищает от цикла перезапусков.
+    pub launch_install_version: Option<String>,
+    pub launch_install_at: Option<String>,
     /// Версия, для которой уже показан экран «Что нового» (или записана молча при первом запуске).
     pub last_seen_version: Option<String>,
     /// Закрытие окна оставляет приложение работать в трее (автопоиск и копии продолжаются).
@@ -122,6 +129,10 @@ impl Default for DevicePrefs {
             update_check_hours: DEFAULT_CHECK_HOURS,
             last_update_check: None,
             background_download: true,
+            check_on_launch: true,
+            install_when_idle: true,
+            launch_install_version: None,
+            launch_install_at: None,
             last_seen_version: None,
             close_to_tray: true,
             start_minimized: true,
@@ -434,6 +445,7 @@ mod tests {
         let p = PrefsFile::<DevicePrefs>::load(&dir.path().join("device.json"));
         assert_eq!(p.value, DevicePrefs::default());
         assert!(p.value.close_to_tray && p.value.animations && p.value.check_updates && p.value.sidebar_counts);
+        assert!(p.value.check_on_launch && p.value.install_when_idle, "проверка при запуске и установка в простое включены по умолчанию");
         assert_eq!((p.value.nav_width, p.value.inspector_width, p.value.update_check_hours, p.value.light_mode_threshold), (260.0, 400.0, 24, 20));
         fs::write(dir.path().join("bad.json"), "{не json").unwrap();
         assert_eq!(PrefsFile::<DevicePrefs>::load(&dir.path().join("bad.json")).value, DevicePrefs::default());

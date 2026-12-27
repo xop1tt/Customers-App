@@ -940,3 +940,21 @@ button.pick-row:hover { background: var(--bg-hover); }
 .task-flow-hint { font-size: var(--fs-sm); margin: 0; }
 .task-flow-actions { flex-wrap: wrap; gap: 6px; }
 .task-journal .tl-icon .avatar { display: inline-grid; }
+
+/* Заставка при запуске (окно `splash`): проверка, загрузка и установка обновления. Flat Dark, без стекла и градиентов. */
+.splash-window #titlebar { display: none; }
+.splash-window #root { inset: 0; }
+.splash { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 24px 18px; background: var(--bg); color: var(--text); text-align: center; user-select: none; cursor: default; }
+.splash-logo { border-radius: 22px; margin-top: auto; }
+.splash-name { margin: 6px 0 0; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; }
+.splash-status { width: 100%; max-width: 236px; margin-top: 14px; }
+.splash-title { margin: 12px 0 0; font-size: var(--fs-md); color: var(--text); }
+.splash-hint { margin: 4px 0 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--text-2); }
+.splash-bar { position: relative; height: 4px; border-radius: 2px; background: var(--bg-active); overflow: hidden; }
+.splash-bar span { position: absolute; top: 0; bottom: 0; width: 36%; border-radius: 2px; background: var(--accent); animation: splash-run 1.2s ease-in-out infinite; }
+@keyframes splash-run { from { left: -36%; } to { left: 100%; } }
+.splash-skip { margin-top: auto; border: 0; background: none; padding: 6px 10px; border-radius: 6px; font: inherit; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
+.splash-skip:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.splash-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.splash-skip:disabled { cursor: default; opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .splash-bar span { animation-duration: 2.4s; } }

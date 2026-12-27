@@ -1,4 +1,5 @@
-//! Сведения о системе: питание (для облегчённого режима) и запрет засыпания на время поиска.
+//! Сведения о системе: питание (для облегчённого режима), время простоя (установка обновлений, пока компьютером
+//! не пользуются) и запрет засыпания на время поиска.
 
 use serde::Serialize;
 
@@ -66,6 +67,39 @@ pub fn power_state() -> PowerState {
 #[cfg(not(any(target_os = "macos", windows)))]
 pub fn power_state() -> PowerState {
     PowerState::default()
+}
+
+/// Сколько секунд за компьютером никто не нажимал клавиши и не двигал мышь (по всей системе, не только в приложении).
+/// None — система не сообщает. Нужно, чтобы ставить обновление, пока компьютером не пользуются.
+#[cfg(target_os = "macos")]
+pub fn idle_seconds() -> Option<u64> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    }
+    // kCGEventSourceStateCombinedSessionState = 0, kCGAnyInputEventType = ~0.
+    // SAFETY: функция без побочных эффектов, принимает значения по значению.
+    let secs = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
+    (secs.is_finite() && secs >= 0.0).then_some(secs as u64)
+}
+
+#[cfg(windows)]
+pub fn idle_seconds() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: структура правильного размера живёт до конца вызова.
+    if !unsafe { GetLastInputInfo(&mut info) }.as_bool() {
+        return None;
+    }
+    // Счётчики 32-битные и переполняются раз в 49 дней: разница с переносом остаётся верной.
+    let now = unsafe { GetTickCount() };
+    Some(u64::from(now.wrapping_sub(info.dwTime)) / 1000)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn idle_seconds() -> Option<u64> {
+    None
 }
 
 /// Не даёт системе усыпить поиск, когда окно закрыто или свёрнуто (App Nap на macOS, сон на Windows).
@@ -154,5 +188,6 @@ mod tests {
     fn keep_awake_can_be_created_and_dropped() {
         let _guard = KeepAwake::new();
         let _ = power_state();
+        let _ = idle_seconds();
     }
 }

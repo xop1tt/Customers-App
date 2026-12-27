@@ -161,6 +161,13 @@ export interface DevicePrefs {
   updateCheckHours: number;
   lastUpdateCheck: string | null;
   backgroundDownload: boolean;
+  /** При каждом запуске заставка проверяет обновления и ставит найденное. */
+  checkOnLaunch: boolean;
+  /** Скачанное обновление ставится само, пока компьютером не пользуются. */
+  installWhenIdle: boolean;
+  /** Последняя попытка поставить обновление при запуске (защита от цикла перезапусков). */
+  launchInstallVersion?: string | null;
+  launchInstallAt?: string | null;
   lastSeenVersion: string | null;
   closeToTray: boolean;
   startMinimized: boolean;
@@ -248,6 +255,12 @@ export interface SyncStatus {
 export type UpdatePhase =
   | { phase: "idle" | "checking" | "upToDate" | "available" | "downloading" | "ready" | "installing" }
   | { phase: "failed"; message: string };
+
+/** Что показывает заставка при запуске. */
+export type LaunchStage =
+  | { stage: "checking" | "opening" }
+  | { stage: "downloading"; version: string; size: number | null }
+  | { stage: "installing"; version: string };
 
 export interface AvailableUpdateInfo {
   version: string;
