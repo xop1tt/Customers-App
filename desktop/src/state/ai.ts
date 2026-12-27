@@ -237,7 +237,9 @@ async function runTool(tool: AiTool, a: Record<string, unknown>, kind: AiChatKin
 /** Выполняет один вызов инструмента с проверкой разрешений, аргументов и подтверждением. Всегда возвращает текст для модели. */
 async function handleCall(chat: Chat, call: AiToolCall, cfg: AiConfig, my: number): Promise<string> {
   const tool = toolByName(call.function.name);
-  if (!tool || !cfg.allow.includes(tool.group)) return `Инструмент «${call.function.name}» недоступен.`;
+  // Облаку доступ могли закрыть, пока модель отвечала: отзыв действует сразу, а не со следующего вопроса.
+  const revoked = (g: AiGroup) => chat.kind === "cloud" && !getHub().cloud.allow.includes(g);
+  if (!tool || !cfg.allow.includes(tool.group) || revoked(tool.group)) return `Инструмент «${call.function.name}» недоступен.`;
   const args = parseArgs(call.function.arguments);
   if (!args) return "Аргументы должны быть JSON-объектом.";
   const bad = validateArgs(tool, args);
@@ -249,10 +251,12 @@ async function handleCall(chat: Chat, call: AiToolCall, cfg: AiConfig, my: numbe
     const ok = await new Promise<boolean>((resolve) => chat.waiting.set(id, resolve));
     if (my !== chat.epoch) return "Отменено.";
     if (!ok) { patch(chat, id, { status: "rejected" }); return "Пользователь отклонил это действие."; }
+    if (revoked(tool.group)) { patch(chat, id, { status: "rejected" }); return `Инструмент «${tool.name}» недоступен.`; }
     patch(chat, id, { status: "running" });
   }
   try {
-    const out = cap(await runTool(tool, args, chat.kind));
+    const got = cap(await runTool(tool, args, chat.kind));
+    const out = tool.risk === "read" && revoked(tool.group) ? `Инструмент «${tool.name}» недоступен.` : got;
     if (chat.kind === "cloud" && (tool.name === "search_leads" || tool.name === "search_crm")) chat.foreign = true;
     if (my === chat.epoch) patch(chat, id, { status: "done", result: out.length > 240 ? `${out.slice(0, 240)}…` : out });
     return out;

@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { api } from "../api";
 import { on } from "../api/backend";
 import type { ChatConversation, ChatPoll, TeamMember } from "../api/types";
-import { loadPrefs, shouldToast } from "../lib/notifyPrefs";
+import { followsWindows, loadPrefs, shouldToast } from "../lib/notifyPrefs";
 import { HIDDEN_SLOWDOWN, isHidden } from "../lib/visibility";
 import { attempt, getState, openCollection, openRecord, setState, toast, useStore } from "./store";
 
@@ -37,7 +37,7 @@ export async function pollChat(): Promise<ChatPoll | null> {
   try {
     const chat = await api.wsChatPoll();
     setState({ chat });
-    announce(chat);
+    void announce(chat);
     return chat;
   } catch {
     return null;
@@ -48,16 +48,20 @@ export async function pollChat(): Promise<ChatPoll | null> {
 }
 
 /** Окно в фокусе: новое показывается подсказкой (системное уведомление ядро показывает, только когда окно не в фокусе). */
-function announce(chat: ChatPoll) {
+async function announce(chat: ChatPoll) {
+  if (!chat.fresh.length && !chat.freshNotifications.length) return;
+  const prefs = loadPrefs();
+  // Windows не сообщает о режиме (или ядро не ответило) — подсказки показываются как обычно.
+  const dnd = followsWindows(prefs) && ((await api.doNotDisturb().catch(() => null)) ?? false);
   const st = getState();
   if (!st.account?.notifyMessages || typeof document === "undefined" || !document.hasFocus()) return;
   const viewing = st.chatPopup ? st.chatOpen : null;
-  const prefs = loadPrefs();
-  for (const m of chat.fresh.filter((f) => f.conversation_id !== viewing && shouldToast("message", prefs)).slice(0, 2)) {
+  const now = new Date();
+  for (const m of chat.fresh.filter((f) => f.conversation_id !== viewing && shouldToast("message", prefs, now, dnd)).slice(0, 2)) {
     const where = m.kind === "group" ? ` в «${m.title ?? "обсуждении"}»` : "";
     toast(`${m.author_name}${where}: ${m.body}`);
   }
-  for (const n of chat.freshNotifications.filter((x) => x.kind !== "mention" && shouldToast("group", prefs)).slice(0, 2)) {
+  for (const n of chat.freshNotifications.filter((x) => x.kind !== "mention" && shouldToast("group", prefs, now, dnd)).slice(0, 2)) {
     toast(n.kind === "added_to_group" ? `${n.actor_name} добавляет вас в обсуждение «${n.excerpt}»` : `${n.actor_name} упоминает вас: ${n.excerpt}`);
   }
 }

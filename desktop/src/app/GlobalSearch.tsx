@@ -39,9 +39,9 @@ export function GlobalSearch() {
     return () => { live = false; clearTimeout(t); };
   }, [q, ws?.active, prefs.limit, tables.join(",")]);
 
-  // Ctrl/Cmd+/ переводит фокус в поле поиска из любого места.
+  // Ctrl+/ переводит фокус в поле поиска из любого места.
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === "/") { e.preventDefault(); input.current?.focus(); } };
+    const key = (e: KeyboardEvent) => { if (e.ctrlKey && e.key === "/") { e.preventDefault(); input.current?.focus(); } };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, []);

@@ -184,7 +184,7 @@ let profile: { name: string | null; avatar: string | null } = { name: null, avat
 let signedEmail = "alex@example.ru";
 const session = (): SessionInfo => ({
   id: cloud ? "cloud-1" : "alex", displayName: profile.name ?? (cloud ? signedEmail : "alex"), avatar: profile.avatar,
-  cloudUser: cloud ? { id: "1", email: signedEmail, newEmail: null, confirmed: true } : null, databasePath: "/Users/demo/Library/Application Support/Customers/demo/leads.db",
+  cloudUser: cloud ? { id: "1", email: signedEmail, newEmail: null, confirmed: true } : null, databasePath: "C:\\Users\\demo\\AppData\\Local\\Customers\\demo\\leads.db",
 });
 
 let update: UpdateInfo = {
@@ -452,6 +452,8 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     case "set_zoom":
       if (typeof document !== "undefined") (document.body.style as CSSStyleDeclaration & { zoom: string }).zoom = String(args.scale);
       return null;
+    case "do_not_disturb":
+      return false;
     case "power_state":
       return { systemSaver: false, batteryPercent: 78, charging: true };
     case "search_overview":
@@ -550,7 +552,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
           ] }
         : { show: false };
     case "paths_info":
-      return { root: "/Users/demo/Library/Application Support/Lead Generator", logs: "/Users/demo/Library/Logs/LeadGenerator", documents: "/Users/demo/Documents", errorLog: "/Users/demo/Library/Logs/LeadGenerator/errors.log" };
+      return { root: "C:\\Users\\demo\\AppData\\Local\\Customers", logs: "C:\\Users\\demo\\AppData\\Local\\Customers\\Logs", documents: "C:\\Users\\demo\\Documents", errorLog: "C:\\Users\\demo\\AppData\\Local\\Customers\\Logs\\errors.log" };
     case "error_log":
       return ["2026-11-05 12:01:10 Канал freetasks: превышено время ожидания"];
     case "crash_reports":

@@ -37,6 +37,7 @@ describe("настройки облачных моделей", () => {
     await open(false);
     act(() => setState({ settings: "aicloud", settingsSub: "providers" }));
     const dlg = await screen.findByRole("dialog", { name: "Настройки" });
+    expect(within(within(dlg).getByRole("heading", { name: "Провайдер и модель" }).parentElement!).getByText("Новое")).toBeInTheDocument();
     const key = await within(dlg).findByLabelText("Ключ API");
     fireEvent.change(key, { target: { value: "bad-key" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Подключить" }));
@@ -166,6 +167,21 @@ describe("что уходит облачной модели", () => {
     expect(out).toContain("маяк биржа");
     expect(out).not.toMatch(/маяк телеграм|маяк вк/);
     expect(out).toContain("Не показано лидов из Telegram и VK: 2");
+  });
+
+  it("чтение, выключенное во время ответа, действует сразу", async () => {
+    await open(false);
+    await connected();
+    await act(async () => { await saveCloud({ allow: ["read"] }); });
+    const seen: Body[] = [];
+    hubDemo.cloudReply = async (_p, b) => {
+      seen.push(structuredClone(b) as Body);
+      if (seen.length > 1) return say("ок");
+      await saveCloud({ allow: [] });
+      return { choices: [{ message: { role: "assistant", content: "", tool_calls: [{ id: "r", function: { name: "search_leads", arguments: "{}" } }] } }] };
+    };
+    await act(async () => { await askAi("найди", [], "cloud"); });
+    expect(seen[1]!.messages.at(-1)!.content).toBe("Инструмент «search_leads» недоступен.");
   });
 
   it("в режиме «без вопросов» после чтения лидов облачная модель спрашивает даже перед настройкой", async () => {

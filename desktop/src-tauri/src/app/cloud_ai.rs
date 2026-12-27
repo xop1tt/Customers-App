@@ -161,7 +161,8 @@ fn key_tail(key: &str) -> String {
 fn headers(p: &Provider, c: &Connection) -> Vec<(String, String)> {
     let mut h = match p.protocol {
         Protocol::Messages => vec![("x-api-key".to_string(), c.key.clone()), ("anthropic-version".to_string(), ANTHROPIC_VERSION.to_string())],
-        _ => vec![("Authorization".to_string(), format!("Bearer {}", c.key))],
+        // Документация Yandex AI Studio: ключ API — схема Api-Key, Bearer — для IAM-токена.
+        _ => vec![("Authorization".to_string(), format!("{} {}", if p.id == "yandex" { "Api-Key" } else { "Bearer" }, c.key))],
     };
     if !c.folder.is_empty() {
         h.push(("OpenAI-Project".to_string(), c.folder.clone()));
@@ -796,6 +797,7 @@ mod tests {
         let m = core.cloud_ai_connect("yandex", &test_key(), "", "b1gtest").await.unwrap();
         assert_eq!(m.len(), 1);
         assert_eq!(header(&sent(&f)[0], "OpenAI-Project"), Some("b1gtest"));
+        assert_eq!(header(&sent(&f)[0], "Authorization"), Some(format!("Api-Key {}", test_key()).as_str()));
         assert!(core.cloud_ai_connect("custom", &test_key(), "https://api.example.com/v1", "").await.unwrap().is_empty());
         assert_eq!(sent(&f)[1].url, "https://api.example.com/v1/models");
         assert_eq!(core.cloud_ai_state().unwrap()[0].base_url, "https://api.example.com/v1");
