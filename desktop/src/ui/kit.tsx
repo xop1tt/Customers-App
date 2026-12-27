@@ -2,6 +2,7 @@
 
 import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, createContext, forwardRef, useContext, useEffect, useId, useRef, useState } from "react";
 import { scoreTone } from "../lib/leads";
+import { type NewSettingId, useSettingIsNew } from "../lib/newSettings";
 import { Icon } from "./icons";
 import { Popover } from "./overlay";
 
@@ -303,7 +304,12 @@ export function Field({ label, hint, error, children }: { label?: string; hint?:
 /** Открытый подраздел настроек: группы с `sub` показываются, только когда выбран их подраздел. */
 export const SubContext = createContext<string | null>(null);
 
-export function Group({ title, note, children, action, sub }: { title?: string; note?: ReactNode; children: ReactNode; action?: ReactNode; sub?: string }) {
+/** Пузырёк «Новое» справа от названия новой функции (код — из `lib/newSettings.ts`). */
+export function NewBadge({ id }: { id?: NewSettingId }) {
+  return useSettingIsNew(id) ? <span className="new-badge">Новое</span> : null;
+}
+
+export function Group({ title, note, children, action, sub, isNew }: { title?: string; note?: ReactNode; children: ReactNode; action?: ReactNode; sub?: string; isNew?: NewSettingId }) {
   const current = useContext(SubContext);
   if (sub && current !== null && current !== sub) return null;
   return (
@@ -311,6 +317,7 @@ export function Group({ title, note, children, action, sub }: { title?: string; 
       {(title || action) && (
         <div className="group-head">
           {title && <h4>{title}</h4>}
+          <NewBadge id={isNew} />
           <span className="grow" />
           {action}
         </div>
@@ -321,11 +328,11 @@ export function Group({ title, note, children, action, sub }: { title?: string; 
   );
 }
 
-export function SettingRow({ title, hint, children, stack }: { title: ReactNode; hint?: ReactNode; children?: ReactNode; stack?: boolean }) {
+export function SettingRow({ title, hint, children, stack, isNew }: { title: ReactNode; hint?: ReactNode; children?: ReactNode; stack?: boolean; isNew?: NewSettingId }) {
   return (
     <div className={`srow${stack ? " stack" : ""}`}>
       <div className="srow-text">
-        <div className="srow-title">{title}</div>
+        <div className="srow-title">{title}<NewBadge id={isNew} /></div>
         {hint && <div className="srow-hint">{hint}</div>}
       </div>
       {children != null && <div className="srow-ctl"><RowTitle.Provider value={typeof title === "string" ? title : undefined}>{children}</RowTitle.Provider></div>}

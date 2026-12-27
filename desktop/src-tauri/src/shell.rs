@@ -150,7 +150,7 @@ pub fn apply_device_changes(app: &AppHandle, _core: &Core, changes: &Value) {
     }
 }
 
-// ------------------------------------------------------------------ значок в строке меню / трее
+// ------------------------------------------------------------------ значок в трее
 
 static UI_LANG: Mutex<Lang> = Mutex::new(Lang::Ru);
 /// Что показано в меню сейчас: меню пересобирается, только когда это меняется.
@@ -287,7 +287,7 @@ fn open_splash(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
         .background_color(tauri::window::Color(0x1c, 0x1c, 0x1d, 0xff))
         .build()?;
     let core = core.clone();
-    // Закрыли заставку (Alt+F4, ⌘W) — то же, что «Запустить без обновления».
+    // Закрыли заставку (Alt+F4) — то же, что «Запустить без обновления».
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { .. } = event {
             core.skip_launch_update();

@@ -36,7 +36,7 @@ export function Appearance() {
         <SettingRow title="Язык интерфейса" hint="Для «Как в системе» берётся язык системы: русский или английский.">
           <Select width={170} value={d.language} options={LANGUAGES} onChange={(v) => void patchDevice({ language: v })} label="Язык интерфейса" />
         </SettingRow>
-        <SettingRow title="Масштаб интерфейса" hint="Также меняется сочетаниями Ctrl/⌘ + и Ctrl/⌘ −, сброс: Ctrl/⌘ 0.">
+        <SettingRow title="Масштаб интерфейса" hint="Также меняется сочетаниями Ctrl + и Ctrl −, сброс: Ctrl 0.">
           <Select width={110} value={SCALES.find((s) => Math.abs(s.value - d.uiScale) < 0.01)?.value ?? 1} options={SCALES} onChange={(v) => void patchDevice({ uiScale: v })} label="Масштаб" />
         </SettingRow>
         <SettingRow title="Размер шрифтов" hint="Только текст: значки, отступы и панели остаются прежними.">
@@ -129,7 +129,7 @@ function GlobalSearchGroup() {
   const p = useGlobalSearchPrefs();
   return (
     <Group title="Поиск" sub="gsearch" note="Поле поиска в шапке приложения: результаты появляются в выпадающем списке по мере ввода.">
-      <SettingRow title="Поле поиска в шапке"><Switch checked={p.enabled} onChange={(v) => saveGlobalSearch({ enabled: v })} /></SettingRow>
+      <SettingRow title="Поле поиска в шапке" isNew="2026-11-gsearch"><Switch checked={p.enabled} onChange={(v) => saveGlobalSearch({ enabled: v })} /></SettingRow>
       {p.enabled && (
         <>
           <SettingRow title="Результатов в группе" hint="Сколько записей показывать в каждой группе списка.">
