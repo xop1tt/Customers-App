@@ -1,6 +1,7 @@
 name: E2E
 
-# Приёмочные проверки настоящего приложения на macOS и Windows (docs/E2E.md).
+# Приёмочные проверки настоящего приложения на Windows (docs/E2E.md); прогон на macOS убран (ADR-114), сценарии
+# по-прежнему рассчитаны на обе системы.
 # Собирается то же приложение (Tauri 2), что и в релизе, но с флагом компиляции `--cfg e2e`: в окно после загрузки вставляется сценарий
 # (desktop/e2e), который нажимает кнопки и вызывает команды ядра, как интерфейс, и сверяет результат с эталоном (desktop/e2e/golden).
 # WebDriver не нужен: для WKWebView на macOS его нет, а сценарий внутри окна работает одинаково и в WKWebView, и в WebView2.
@@ -70,10 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: macos-15
-            args: --bundles app
-            bin: src-tauri/target/release/bundle/macos/Customers.app/Contents/MacOS/customers
+          # Прогон на macOS убран (решение Maksim 2026-12-27, ADR-114): раннеры macOS часто не достаются вовремя.
           - name: Windows
             os: windows-latest
             args: --no-bundle
@@ -109,16 +107,6 @@ jobs:
         env:
           RUSTFLAGS: --cfg e2e
         run: npx tauri build ${{ matrix.args }}
-
-      # Связка ключей не должна просить пароль у раннера без экранного сеанса: отдельная разблокированная связка.
-      - name: Unlocked keychain (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          security create-keychain -p "" e2e.keychain
-          security set-keychain-settings e2e.keychain
-          security unlock-keychain -p "" e2e.keychain
-          security default-keychain -s e2e.keychain
-          security list-keychains -d user -s e2e.keychain
 
       - name: Run the acceptance scenarios
         shell: bash

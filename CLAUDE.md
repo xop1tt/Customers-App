@@ -55,8 +55,8 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 
 Из корня: `python -m pytest` (проверки репозитория, `requirements-dev.txt`). Облачные тесты: `python -m pytest supabase/tests` при запущенном
 стенде. В контейнере нет Docker: стенд поднимается без него (Postgres 16 + бинарники GoTrue/PostgREST/Deno в
-`/var/tmp`, см. память проекта) или проверяется только в CI `cloud.yml`. macOS/Windows-код (Keychain, DPAPI,
-установщик) проверяется только в CI.
+`/var/tmp`, см. память проекта) или проверяется только в CI `cloud.yml`. Windows-код (DPAPI,
+установщик) проверяется только в CI; macOS-код (Keychain) — только сборкой релиза, в проверках PR macOS нет (ADR-114).
 
 ## 5. Тесты
 
