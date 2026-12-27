@@ -62,11 +62,9 @@ export function markSettingsSeen(section: string, sub: string | null) {
   changed();
 }
 
-/** Настройки закрыты: при следующем открытии пузырьков у просмотренных параметров уже нет. */
+/** Настройки закрыты или открываются заново: у просмотренных параметров пузырьков больше нет. */
 export function endSettingsVisit() {
-  const had = visit.ids.length > 0;
   visit = { place: "", ids: [] };
-  if (had) changed();
 }
 
 /** Для тестов. */

@@ -1,11 +1,12 @@
 // Настройки: «Оформление» и «Уведомления» в категории «Приложение»; пузырёк «Новое» у раздела и подраздела (ADR-090).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { AI_GROUPS } from "../lib/hub";
 import { DEFAULT_PREFS, loadPrefs, savePrefs } from "../lib/notifyPrefs";
 import { NEW_SETTINGS, markSettingsSeen, resetSettingsSeen } from "../lib/newSettings";
-import { openSettings, setState } from "../state/store";
+import { openSettings, setState, useStore } from "../state/store";
 import { CATEGORIES, Settings } from "./settings/Settings";
 
 afterEach(() => { cleanup(); setState({ settings: null, settingsSub: null }); });
@@ -72,7 +73,9 @@ describe("пузырёк «Новое»", () => {
   it("закрыли настройки и открыли снова — пузырька у функции уже нет", async () => {
     setState({ account: await api.accountPrefs() });
     setState({ settings: "notifications", settingsSub: null });
-    render(<Settings />);
+    // Как в приложении: закрытые настройки снимаются с экрана целиком; StrictMode повторяет эффекты.
+    const Host = () => (useStore((s) => s.settings) ? <Settings /> : null);
+    render(<StrictMode><Host /></StrictMode>);
     expect(rowBadge("Тихие часы")).toBeInTheDocument();
     act(() => openSettings(null));
     act(() => openSettings("notifications"));

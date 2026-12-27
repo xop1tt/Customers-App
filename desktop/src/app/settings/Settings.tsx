@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../ui/icons";
 import { IconButton, SubContext } from "../../ui/kit";
@@ -58,6 +58,8 @@ export function Settings() {
   const update = useStore((s) => s.update);
   const appVersion = useStore((s) => s.boot?.version ?? s.update?.current ?? "");
   const admin = useStore((s) => canAdminister(s.ws?.active ? s.ws.permissions : undefined));
+  // Закрытые настройки снимаются с экрана, поэтому новый показ начинается с чистого посещения (до первой отрисовки строк).
+  useState(endSettingsVisit);
   const fresh = useUnseenSettings();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
