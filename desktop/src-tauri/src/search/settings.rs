@@ -40,7 +40,7 @@ pub const MIN_ITEM_HOURS: f64 = 2.0;
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SourceItem {
-    /// Когда добавлено. У добавленных до ADR-116 даты нет.
+    /// Когда добавлено. У добавленных до ADR-117 даты нет.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added_at: Option<String>,
     /// Своя частота проверки, часы; нет — «По умолчанию», вместе с источником.

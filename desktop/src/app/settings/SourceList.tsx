@@ -19,7 +19,7 @@ interface Props {
   onRejected: (values: string[]) => void;
 }
 
-/** Ленты, каналы и сообщества: по одному на строку, с датой добавления и своей частотой проверки (ADR-116). */
+/** Ленты, каналы и сообщества: по одному на строку, с датой добавления и своей частотой проверки (ADR-117). */
 export function SourceList({ values, items = {}, onChange, normalize, placeholder, emptyText, label, prefix = "", onRejected }: Props) {
   const [text, setText] = useState("");
   const add = () => {

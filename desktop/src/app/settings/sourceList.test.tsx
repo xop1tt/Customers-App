@@ -1,4 +1,4 @@
-// Источники списком: по одному на строку, дата добавления и своя частота проверки; экономия энергии (ADR-116).
+// Источники списком: по одному на строку, дата добавления и своя частота проверки; экономия энергии (ADR-117).
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";

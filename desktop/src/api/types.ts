@@ -312,7 +312,7 @@ export interface OsmCategory {
   weight: number;
 }
 
-/** Сведения о ленте, канале или сообществе. Без `addedAt` — добавлено до ADR-116, без `intervalHours` — «По умолчанию». */
+/** Сведения о ленте, канале или сообществе. Без `addedAt` — добавлено до ADR-117, без `intervalHours` — «По умолчанию». */
 export interface SourceItem { addedAt?: string; intervalHours?: number }
 
 export interface SearchSettings {
