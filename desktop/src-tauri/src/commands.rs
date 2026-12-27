@@ -143,7 +143,7 @@ pub fn patch_device_prefs(core: C<'_>, app: tauri::AppHandle, changes: Value) ->
     core.env.device.lock().unwrap().to_json()
 }
 
-/// Язык интерфейса (после выбора пользователя или по языку системы): меню значка в строке меню подстраивается.
+/// Язык интерфейса (после выбора пользователя или по языку системы): меню значка в трее подстраивается.
 #[tauri::command]
 pub fn set_ui_language(app: tauri::AppHandle, language: String) {
     crate::shell::set_ui_language(&app, &language);
@@ -352,6 +352,11 @@ pub fn update_intervals() -> Value {
 
 // ---------------------------------------------------------------- система, журнал, отчёты
 
+/// Включён ли в Windows режим «Не беспокоить»; null — система не сообщает.
+#[tauri::command]
+pub fn do_not_disturb() -> Option<bool> {
+    system::do_not_disturb()
+}
 #[tauri::command]
 pub fn power_state() -> Value {
     serde_json::to_value(system::power_state()).unwrap_or(Value::Null)
@@ -643,6 +648,26 @@ pub async fn ai_models(core: C<'_>, base_url: String, api_key: Option<String>) -
 #[tauri::command]
 pub async fn ai_capabilities(core: C<'_>, base_url: String, api_key: Option<String>, model: String) -> CmdResult<Value> {
     to_value(core.inner().ai_capabilities(&base_url, api_key.as_deref().unwrap_or(""), &model).await?)
+}
+#[tauri::command]
+pub fn cloud_ai_state(core: C<'_>) -> CmdResult<Value> {
+    to_value(core.inner().cloud_ai_state()?)
+}
+#[tauri::command]
+pub async fn cloud_ai_connect(core: C<'_>, provider: String, api_key: String, base_url: Option<String>, folder: Option<String>) -> CmdResult<Value> {
+    to_value(core.inner().cloud_ai_connect(&provider, &api_key, base_url.as_deref().unwrap_or(""), folder.as_deref().unwrap_or("")).await?)
+}
+#[tauri::command]
+pub fn cloud_ai_disconnect(core: C<'_>, provider: String) -> CmdResult<()> {
+    core.inner().cloud_ai_disconnect(&provider)
+}
+#[tauri::command]
+pub async fn cloud_ai_models(core: C<'_>, provider: String) -> CmdResult<Value> {
+    to_value(core.inner().cloud_ai_models(&provider).await?)
+}
+#[tauri::command]
+pub async fn cloud_ai_chat(core: C<'_>, provider: String, body: Value) -> CmdResult<Value> {
+    core.inner().cloud_ai_chat(&provider, body).await
 }
 #[tauri::command]
 pub fn ai_notify(core: C<'_>, title: String, body: String) -> CmdResult<()> {

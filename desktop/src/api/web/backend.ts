@@ -701,6 +701,8 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     }
     case "hub_load":
       return {};
+    case "cloud_ai_state":
+      return [];
     case "whats_new":
       return { show: false };
     case "device_prefs":

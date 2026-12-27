@@ -4,6 +4,7 @@ import { ACCENTS, ACCENT_PARTS, DEFAULT_ACCENT, FONT_SCALES, isHex, partColor, t
 import { clampThreshold, explanation } from "../../lib/powerPolicy";
 import { Button, Group, Notice, NumberInput, Select, SettingRow, Switch, TextInput } from "../../ui/kit";
 import { getState, patchDevice, setState, useStore } from "../../state/store";
+import { intervalTitle } from "../../lib/format";
 import { moduleOf } from "../../lib/modules";
 import { GLOBAL_SEARCH_LIMITS, saveGlobalSearch, useGlobalSearchPrefs } from "../../lib/globalSearch";
 
@@ -36,7 +37,7 @@ export function Appearance() {
         <SettingRow title="Язык интерфейса" hint="Для «Как в системе» берётся язык системы: русский или английский.">
           <Select width={170} value={d.language} options={LANGUAGES} onChange={(v) => void patchDevice({ language: v })} label="Язык интерфейса" />
         </SettingRow>
-        <SettingRow title="Масштаб интерфейса" hint="Также меняется сочетаниями Ctrl/⌘ + и Ctrl/⌘ −, сброс: Ctrl/⌘ 0.">
+        <SettingRow title="Масштаб интерфейса" hint="Также меняется сочетаниями Ctrl + и Ctrl −, сброс: Ctrl 0.">
           <Select width={110} value={SCALES.find((s) => Math.abs(s.value - d.uiScale) < 0.01)?.value ?? 1} options={SCALES} onChange={(v) => void patchDevice({ uiScale: v })} label="Масштаб" />
         </SettingRow>
         <SettingRow title="Размер шрифтов" hint="Только текст: значки, отступы и панели остаются прежними.">
@@ -85,9 +86,13 @@ function AccentRow({ part, title, hint }: { part: AccentPart; title: string; hin
   );
 }
 
+// Подписи к вариантам ядра (`prefs::ENERGY_UPDATE_HOURS`).
+const ENERGY_UPDATES = [0, 24, 72, 168, 336].map((h) => ({ value: h, label: h ? intervalTitle(h) : "Как обычно" }));
+
 export function SystemSection() {
   const d = useStore((s) => s.device);
   const light = useStore((s) => s.lightMode);
+  const saving = useStore((s) => s.energySaving);
   return (
     <>
       <Group title="Запуск и фон" sub="startup">
@@ -96,17 +101,22 @@ export function SystemSection() {
         <SettingRow title="Закрытие окна сворачивает в трей" hint="Автопоиск и синхронизация продолжают работать. Выйти полностью можно из меню значка."><Switch checked={d.closeToTray} onChange={(v) => void patchDevice({ closeToTray: v })} /></SettingRow>
       <SeeAlso items={[{ section: "notifications", label: "Уведомления" }, { section: "updates", sub: "version", label: "Обновления" }]} />
       </Group>
-      <Group title="Экономия энергии" sub="power">
+      <Group title="Экономия энергии" sub="power" note="При экономии энергии поиск не мешает компьютеру уснуть. Запущенный вручную поиск может прерваться.">
         <SettingRow title="Облегчённый режим автоматически" hint="Отключает анимации, когда включено энергосбережение или заряд батареи низкий.">
           <Switch checked={d.lightModeAuto} onChange={(v) => void patchDevice({ lightModeAuto: v })} />
         </SettingRow>
-        {d.lightModeAuto && (
-          <SettingRow title="Порог заряда" hint="Ниже этого заряда без зарядки включается облегчённый режим.">
-            <NumberInput value={clampThreshold(d.lightModeThreshold)} min={5} max={50} step={5} suffix="%" width={130} onChange={(v) => void patchDevice({ lightModeThreshold: v })} />
-          </SettingRow>
-        )}
+        <SettingRow title="Порог заряда" hint="Ниже этого заряда без зарядки начинается экономия энергии. Режим энергосбережения Windows включает её при любом заряде.">
+          <NumberInput value={clampThreshold(d.lightModeThreshold)} min={5} max={50} step={5} suffix="%" width={130} onChange={(v) => void patchDevice({ lightModeThreshold: v })} />
+        </SettingRow>
+        <SettingRow title="Искать лиды при экономии энергии" isNew="2026-12-energy" hint="Если выключено, автопоиск ждёт, пока экономия энергии закончится, в том числе для источников со своей частотой. Кнопка «Найти лиды» работает всегда.">
+          <Switch label="Искать лиды при экономии энергии" checked={d.energySearch} onChange={(v) => void patchDevice({ energySearch: v })} />
+        </SettingRow>
+        <SettingRow title="Проверять обновления при экономии энергии" isNew="2026-12-energy" hint="Реже, чем обычно, в том числе при запуске. Чаще обычного программа не проверяет.">
+          <Select width={170} disabled={!d.checkUpdates} value={d.energyUpdateHours} options={ENERGY_UPDATES} onChange={(v) => void patchDevice({ energyUpdateHours: v })} label="Проверять обновления при экономии энергии" />
+        </SettingRow>
         {light && <Notice tone="info">{explanation(light)}</Notice>}
-      <SeeAlso items={[{ section: "appearance", sub: "look", label: "Оформление — анимации" }, { section: "search", label: "Автопоиск" }]} />
+        {saving && !d.energySearch && <Notice tone="info">Идёт экономия энергии: автопоиск приостановлен.</Notice>}
+      <SeeAlso items={[{ section: "appearance", sub: "look", label: "Оформление — анимации" }, { section: "search", label: "Автопоиск" }, { section: "updates", sub: "version", label: "Обновления" }]} />
       </Group>
       <GlobalSearchGroup />
 
@@ -129,7 +139,7 @@ function GlobalSearchGroup() {
   const p = useGlobalSearchPrefs();
   return (
     <Group title="Поиск" sub="gsearch" note="Поле поиска в шапке приложения: результаты появляются в выпадающем списке по мере ввода.">
-      <SettingRow title="Поле поиска в шапке"><Switch checked={p.enabled} onChange={(v) => saveGlobalSearch({ enabled: v })} /></SettingRow>
+      <SettingRow title="Поле поиска в шапке" isNew="2026-11-gsearch"><Switch checked={p.enabled} onChange={(v) => saveGlobalSearch({ enabled: v })} /></SettingRow>
       {p.enabled && (
         <>
           <SettingRow title="Результатов в группе" hint="Сколько записей показывать в каждой группе списка.">

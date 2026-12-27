@@ -1,13 +1,15 @@
 // Чат Ai: выдвижная панель, прикреплённая к кнопке «Ai» в нижней части рейки. Остаётся открытой при смене раздела и вкладки,
-// растягивается за верхний и правый край. Здесь же — вложения (файлы), карточки подтверждения действий и кнопка настроек Ai.
+// растягивается за верхний и правый край. Вкладки «Облако» и «Локально» — два независимых разговора. Здесь же — вложения (файлы), карточки подтверждения действий и кнопка настроек Ai.
 
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Button, EmptyState, IconButton, Notice, Tag } from "../ui/kit";
+import { Button, EmptyState, IconButton, Notice, Segmented, Select, Tag } from "../ui/kit";
 import { Icon } from "../ui/icons";
 import { type ViewItem, answerAction, askAi, clearChat, stopChat, useAi } from "../state/ai";
-import { useAiCaps, useHub } from "../state/hub";
+import { saveCloud, setChatKind, useChatCaps, useHub } from "../state/hub";
+import { isConnected, loadCloudModels, useCloudAi } from "../state/cloudAi";
+import { CLOUD_PROVIDERS, type CloudProvider, cloudTitle } from "../lib/cloudAi";
 import { openSettings, toast, toggleAi, useStore } from "../state/store";
-import { AI_PROVIDERS } from "../lib/hub";
+import { AI_PROVIDERS, type AiChatKind } from "../lib/hub";
 import type { AiRisk } from "../lib/aiTools";
 import { type AiAttachment, MAX_FILES, acceptList, readAttachment, refusal } from "../lib/aiFiles";
 import { RAIL_W } from "./ModuleRail";
@@ -30,10 +32,13 @@ const loadSize = (): { w: number; h: number } => {
 };
 const saveSize = (s: { w: number; h: number }) => { try { localStorage.setItem(SIZE_KEY, JSON.stringify(s)); } catch { /* не критично */ } };
 
+/** Строка заголовка окна (`--titlebar-h`) и отступы: выше панель подниматься не должна, иначе её шапка скрыта. */
+const TOP_GAP = 44 + 16;
+
 /** Размер не больше окна: панель не должна выходить за экран, даже если окно стало меньше. */
 const fit = (s: { w: number; h: number }) => ({
   w: Math.max(Math.min(MIN_W, window.innerWidth - RAIL_W - 16), Math.min(s.w, window.innerWidth - RAIL_W - 16)),
-  h: Math.max(Math.min(MIN_H, window.innerHeight - 16), Math.min(s.h, window.innerHeight - 16)),
+  h: Math.max(Math.min(MIN_H, window.innerHeight - TOP_GAP), Math.min(s.h, window.innerHeight - TOP_GAP)),
 });
 
 export function AiDrawer() {
@@ -82,28 +87,44 @@ export function AiDrawer() {
   );
 }
 
+const LOCAL_HINTS = ["Сколько новых лидов и когда был последний поиск?", "Перенеси завтрашнюю встречу на пятницу, 15:00", "Назначь Анну ответственной за сделку «Поставка»", "Создай задачу «Позвонить клиенту» на завтра"];
+const CLOUD_HINTS = ["Напиши вежливое письмо клиенту, который не отвечает неделю", "Придумай пять вопросов для первого звонка", "Сократи этот текст до трёх предложений:"];
+
+interface Draft { text: string; files: AiAttachment[] }
+const EMPTY: Draft = { text: "", files: [] };
+
 function AiChat() {
-  const { ai } = useHub();
-  const caps = useAiCaps();
-  const { view, busy } = useAi();
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<AiAttachment[]>([]);
+  const { ai, cloud, chat: kind } = useHub();
+  const state = useCloudAi();
+  const caps = useChatCaps(kind);
+  const { view, busy } = useAi(kind);
+  // Черновик у каждой вкладки свой: файл, приложенный для локальной модели, не должен уйти в облако.
+  const [drafts, setDrafts] = useState<Record<AiChatKind, Draft>>({ local: EMPTY, cloud: EMPTY });
+  const { text, files } = drafts[kind];
+  const edit = (k: AiChatKind, f: (d: Draft) => Partial<Draft>) => setDrafts((all) => ({ ...all, [k]: { ...all[k], ...f(all[k]) } }));
+  const setText = (v: string) => edit(kind, () => ({ text: v }));
   const [over, setOver] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const pick = useRef<HTMLInputElement>(null);
-  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [view.length, busy]);
-  const ready = ai.enabled && !!ai.baseUrl && !!ai.model;
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [view.length, busy, kind]);
+  const isCloud = kind === "cloud";
+  const connected = isConnected(cloud.provider, state);
+  const cloudModel = cloud.provider ? cloud.models[cloud.provider] ?? "" : "";
+  const ready = ai.enabled && (isCloud ? connected && !!cloudModel : !!ai.baseUrl && !!ai.model);
   const provider = AI_PROVIDERS.find((p) => p.id === ai.provider)?.title ?? "Модель";
+  const settings = () => openSettings(isCloud ? "aicloud" : "ai");
+  const reads = cloud.allow.includes("read");
+  const hints = isCloud && !reads ? CLOUD_HINTS : LOCAL_HINTS;
   const send = () => {
     const t = text.trim();
     if ((!t && !files.length) || busy || !ready) return;
-    const f = files;
-    setText(""); setFiles([]);
-    void askAi(t || "Посмотри вложенные файлы.", f);
+    edit(kind, () => EMPTY);
+    void askAi(t || "Посмотри вложенные файлы.", files, kind);
   };
 
   const add = async (list: FileList | File[]) => {
     const incoming = [...list];
+    const k = kind;
     let room = MAX_FILES - files.length;
     const got: AiAttachment[] = [];
     for (const f of incoming) {
@@ -112,7 +133,7 @@ function AiChat() {
       if (room <= 0) { toast(`Не больше ${MAX_FILES} файлов в одном сообщении.`, "error"); break; }
       try { got.push(await readAttachment(f)); room--; } catch (e) { toast((e as Error).message, "error"); }
     }
-    if (got.length) setFiles((cur) => [...cur, ...got].slice(0, MAX_FILES));
+    if (got.length) edit(k, (d) => ({ files: [...d.files, ...got].slice(0, MAX_FILES) }));
   };
 
   return (
@@ -123,16 +144,33 @@ function AiChat() {
       <header className="ai-head">
         <Icon name="bot" size={16} />
         <strong>Ai</strong>
-        {ready && <Tag tone="green">{provider}: {ai.model}</Tag>}
+        {ready && !isCloud && <Tag tone="green">{provider}: {ai.model}</Tag>}
         <span className="grow" />
-        <IconButton icon="trash" tip="Очистить разговор" disabled={!view.length} onClick={clearChat} />
-        <IconButton icon="settings" tip="Настройки Ai" onClick={() => openSettings("ai")} />
+        <IconButton icon="trash" tip="Очистить разговор" disabled={!view.length} onClick={() => clearChat(kind)} />
+        <IconButton icon="settings" tip="Настройки Ai" onClick={settings} />
         <IconButton icon="x" tip="Закрыть чат" onClick={() => { toggleAi(false); document.getElementById("ai-toggle")?.focus(); }} />
       </header>
-      {!ready ? (
+      <div className="ai-tabs">
+        <Segmented small value={kind} onChange={(k) => void setChatKind(k)} options={[{ value: "cloud", label: "Облако" }, { value: "local", label: "Локально" }]} />
+        {isCloud && connected && <CloudPicker />}
+      </div>
+      {isCloud && ready && (
+        <p className="ai-where faint">
+          Сообщения и файлы уходят провайдеру: {cloudTitle(cloud.provider)}. {reads ? "Данные CRM модель читает сама." : "Данные CRM модели закрыты."}{" "}
+          <button type="button" className="link" onClick={() => openSettings("aicloud", "access")}>Изменить</button>
+        </p>
+      )}
+      {!ready && isCloud ? (
+        <div className="ai-empty">
+          <EmptyState icon="cloud" title={connected ? "Выберите облачную модель" : "Подключите облачную модель"}
+            action={<Button variant="primary" icon="settings" onClick={settings}>Открыть облачные модели</Button>}>
+            OpenAI, Claude, Gemini, DeepSeek, YandexGPT и другие — по вашему ключу API. Разговор уходит провайдеру, которого вы выберете, и оплачивается по его тарифу.
+          </EmptyState>
+        </div>
+      ) : !ready ? (
         <div className="ai-empty">
           <EmptyState icon="bot" title="Подключите локальную модель"
-            action={<Button variant="primary" icon="settings" onClick={() => openSettings("ai")}>Открыть настройки Ai</Button>}>
+            action={<Button variant="primary" icon="settings" onClick={settings}>Открыть настройки Ai</Button>}>
             Работает с LM Studio, Ollama и другими серверами с OpenAI-совместимым API. Модель запускается на вашем компьютере, разговор никуда не уходит.
           </EmptyState>
         </div>
@@ -141,10 +179,10 @@ function AiChat() {
           <div className="ai-log" role="log" aria-label="Разговор с помощником" aria-live="polite">
             {view.length === 0 && (
               <div className="ai-hint faint">
-                <p>Попросите что-нибудь сделать в приложении{caps.vision ? ", можно приложить картинку или файл" : " или приложите файл"}:</p>
+                <p>{hints === CLOUD_HINTS ? "Спросите о чём угодно" : "Попросите что-нибудь сделать в приложении"}{caps.vision ? ", можно приложить картинку или файл" : " или приложите файл"}:</p>
                 <ul>
-                  {["Сколько новых лидов и когда был последний поиск?", "Перенеси завтрашнюю встречу на пятницу, 15:00", "Назначь Анну ответственной за сделку «Поставка»", "Создай задачу «Позвонить клиенту» на завтра"].map((x) => (
-                    <li key={x}><button type="button" className="link-btn" onClick={() => setText(x)}>{x}</button></li>
+                  {hints.map((x) => (
+                    <li key={x}><button type="button" className="link" onClick={() => setText(x)}>{x}</button></li>
                   ))}
                 </ul>
               </div>
@@ -160,7 +198,7 @@ function AiChat() {
                   <Icon name={f.kind === "image" ? "image" : f.kind === "audio" ? "mic" : "file"} size={13} />
                   <span className="ellipsis" title={f.name}>{f.name}</span>
                   {f.truncated && <span className="faint">начало</span>}
-                  <IconButton icon="x" size={12} tip={`Убрать «${f.name}»`} onClick={() => setFiles((c) => c.filter((x) => x.id !== f.id))} />
+                  <IconButton icon="x" size={12} tip={`Убрать «${f.name}»`} onClick={() => edit(kind, (d) => ({ files: d.files.filter((x) => x.id !== f.id) }))} />
                 </li>
               ))}
             </ul>
@@ -173,11 +211,36 @@ function AiChat() {
               onChange={(e) => setText(e.target.value)}
               onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void add(e.clipboardData.files); } }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-            {busy ? <Button icon="x" onClick={stopChat}>Стоп</Button> : <Button variant="primary" icon="send" type="submit" disabled={!text.trim() && !files.length}>Отправить</Button>}
+            {busy ? <Button icon="x" onClick={() => stopChat(kind)}>Стоп</Button> : <Button variant="primary" icon="send" type="submit" disabled={!text.trim() && !files.length}>Отправить</Button>}
           </form>
         </>
       )}
     </div>
+  );
+}
+
+/** Провайдер и модель прямо в чате. Смена провайдера начинает новый разговор: сказанное одному не пересылается другому. */
+function CloudPicker() {
+  const { cloud } = useHub();
+  const state = useCloudAi();
+  const { view, busy } = useAi("cloud");
+  const id = cloud.provider;
+  useEffect(() => { if (id) void loadCloudModels(id); }, [id]);
+  if (!id) return null;
+  const current = cloud.models[id] ?? "";
+  const names = (state.models[id]?.items ?? []).map((m) => m.id);
+  const models = current && !names.includes(current) ? [current, ...names] : names;
+  const list = CLOUD_PROVIDERS.filter((p) => isConnected(p.id, state));
+  const change = (next: CloudProvider) => {
+    if (next === id) return;
+    if (view.length) { clearChat("cloud"); toast("Провайдер изменён, начат новый разговор."); }
+    void saveCloud({ provider: next });
+  };
+  return (
+    <>
+      {list.length > 1 && <Select small width={130} label="Провайдер" value={id} disabled={busy} options={list.map((p) => ({ value: p.id, label: p.title }))} onChange={change} />}
+      <Select small width={170} label="Облачная модель" placeholder="Выберите модель" value={current} disabled={busy || !models.length} options={models.map((m) => ({ value: m, label: m }))} onChange={(m) => void saveCloud({ models: { ...cloud.models, [id]: m } })} />
+    </>
   );
 }
 

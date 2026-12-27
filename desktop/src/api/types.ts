@@ -157,6 +157,10 @@ export interface DevicePrefs {
   sidebarCollapsed: string[];
   lightModeAuto: boolean;
   lightModeThreshold: number;
+  /** Искать лиды автоматически, пока идёт экономия энергии. */
+  energySearch: boolean;
+  /** Проверка обновлений во время экономии энергии, часы; 0 — как обычно. */
+  energyUpdateHours: number;
   checkUpdates: boolean;
   updateCheckHours: number;
   lastUpdateCheck: string | null;
@@ -308,10 +312,13 @@ export interface OsmCategory {
   weight: number;
 }
 
+/** Сведения о ленте, канале или сообществе. Без `addedAt` — добавлено до ADR-117, без `intervalHours` — «По умолчанию». */
+export interface SourceItem { addedAt?: string; intervalHours?: number }
+
 export interface SearchSettings {
-  rss: { enabled: boolean; intervalHours: number; feeds: string[]; keywords: string[] };
-  telegram: { enabled: boolean; intervalHours: number; channels: string[]; maxPages: number; keywords: string[] };
-  vk: { enabled: boolean; intervalHours: number; communities: string[]; pageSize: number; maxPages: number; keywords: string[] };
+  rss: { enabled: boolean; intervalHours: number; feeds: string[]; items?: Record<string, SourceItem>; keywords: string[] };
+  telegram: { enabled: boolean; intervalHours: number; channels: string[]; items?: Record<string, SourceItem>; maxPages: number; keywords: string[] };
+  vk: { enabled: boolean; intervalHours: number; communities: string[]; items?: Record<string, SourceItem>; pageSize: number; maxPages: number; keywords: string[] };
   osm: {
     enabled: boolean;
     intervalHours: number;
@@ -739,7 +746,17 @@ export interface ChatPoll {
 export interface AiToolCall { id?: string; type?: string; function: { name: string; arguments: string | Record<string, unknown> } }
 /** Что модель принимает кроме текста; null — неизвестно (файл отправляется, ответ сервера покажет, принят ли он). */
 export interface AiCaps { vision: boolean | null; audio: boolean | null }
-export interface AiChatReply { choices: { message: { role: string; content: string | null; tool_calls?: AiToolCall[] }; finish_reason?: string }[] }
+export interface AiChatReply {
+  choices: {
+    message: {
+      role: string; content: string | null; tool_calls?: AiToolCall[];
+      /** Размышление модели и исходные части ответа: облачный провайдер ждёт их обратно без изменений. */
+      reasoning_content?: string; native?: unknown;
+    };
+    finish_reason?: string;
+  }[];
+}
+export interface CloudAiModel { id: string; vision: boolean | null; audio: boolean | null }
 
 // ---------------------------------------------------------------- маркетплейс
 

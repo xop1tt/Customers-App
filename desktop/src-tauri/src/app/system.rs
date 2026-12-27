@@ -1,5 +1,5 @@
 //! Сведения о системе: питание (для облегчённого режима), время простоя (установка обновлений, пока компьютером
-//! не пользуются) и запрет засыпания на время поиска.
+//! не пользуются), режим «Не беспокоить» Windows и запрет засыпания на время поиска.
 
 use serde::Serialize;
 
@@ -13,6 +13,13 @@ pub struct PowerState {
     pub battery_percent: Option<u8>,
     /// Подключено ли зарядное устройство; None — неизвестно.
     pub charging: Option<bool>,
+}
+
+impl PowerState {
+    /// Включена экономия заряда или батарея без зарядки ниже порога (то же правило — `lib/powerPolicy.ts`).
+    pub fn energy_saving(&self, threshold: u32) -> bool {
+        self.system_saver || (self.charging != Some(true) && self.battery_percent.is_some_and(|p| u32::from(p) < threshold))
+    }
 }
 
 #[cfg(windows)]
@@ -58,6 +65,20 @@ pub fn idle_seconds() -> Option<u64> {
 
 #[cfg(not(windows))]
 pub fn idle_seconds() -> Option<u64> {
+    None
+}
+
+/// Включён ли в Windows режим «Не беспокоить»: вручную, по расписанию Windows или на время сеанса фокусировки.
+/// None — система не сообщает: свойство есть только в обновлённой Windows 11, в Windows 10 его нет.
+#[cfg(windows)]
+pub fn do_not_disturb() -> Option<bool> {
+    use windows::UI::Notifications::{ToastNotificationManager, ToastNotificationMode};
+    let mode = ToastNotificationManager::GetDefault().and_then(|m| m.NotificationMode()).ok()?;
+    Some(mode != ToastNotificationMode::Unrestricted)
+}
+
+#[cfg(not(windows))]
+pub fn do_not_disturb() -> Option<bool> {
     None
 }
 
@@ -108,9 +129,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn energy_saving_follows_system_mode_and_battery() {
+        let battery = |p, charging| PowerState { system_saver: false, battery_percent: Some(p), charging };
+        assert!(PowerState { system_saver: true, ..Default::default() }.energy_saving(20));
+        assert!(battery(19, Some(false)).energy_saving(20));
+        assert!(battery(19, None).energy_saving(20));
+        assert!(!battery(20, Some(false)).energy_saving(20));
+        assert!(!battery(5, Some(true)).energy_saving(20), "на зарядке");
+        assert!(!PowerState::default().energy_saving(20), "стационарный компьютер");
+    }
+
+    #[test]
     fn keep_awake_can_be_created_and_dropped() {
         let _guard = KeepAwake::new();
         let _ = power_state();
         let _ = idle_seconds();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_11_reports_do_not_disturb() {
+        let build: u32 = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+            .ok()
+            .and_then(|b| b.parse().ok())
+            .unwrap_or(0);
+        let mode = do_not_disturb();
+        println!("сборка Windows {build}, «Не беспокоить»: {mode:?}");
+        // Сборка 26100 — Windows 11 24H2 и Server 2025: свойство там есть всегда.
+        assert!(build < 26100 || mode.is_some(), "Windows {build} должна сообщать о режиме");
     }
 }

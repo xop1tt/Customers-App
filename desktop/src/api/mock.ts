@@ -4,8 +4,8 @@
 import { IN_TEST } from "./wsMock";
 import catalog from "../../src-tauri/data/osm_catalog.json";
 import type {
-  AccountPrefs, BootInfo, DevicePrefs, DrivesState, Exclusion, ExclusionKind, Lead, OsmCategory, SearchSettings, SearchStatus, SessionInfo, Snapshot, SourceReport,
-  SyncStatus, UpdateInfo, WsState, AiChatReply, LaunchStage,
+  AccountPrefs, BootInfo, DevicePrefs, DrivesState, Exclusion, ExclusionKind, Lead, OsmCategory, SearchSettings, SourceItem, SearchStatus, SessionInfo, Snapshot, SourceReport,
+  SyncStatus, UpdateInfo, WsState, AiChatReply, CloudAiModel, LaunchStage,
 } from "./types";
 import { wsCall } from "./wsMock";
 import { teamCall } from "./chatMock";
@@ -122,7 +122,7 @@ let eventId = 1;
 const baseDevice: DevicePrefs = {
   accent: null, accentParts: {}, fontScale: 1, theme: "system", language: "system", uiScale: 1, navWidth: 260, navOpen: true, navHidden: false, inspectorWidth: 400, inspectorShown: true, compactRows: false, animations: true,
   sidebarHidden: [], sidebarHiddenSources: [], sidebarOrder: [], sidebarSourceOrder: [], sidebarCounts: true, sidebarSources: true, sidebarHover: true, sidebarCollapsed: [],
-  lightModeAuto: true, lightModeThreshold: 20, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: ago(3), backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true,
+  lightModeAuto: true, lightModeThreshold: 20, energySearch: false, energyUpdateHours: 72, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: ago(3), backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true,
   lastSeenVersion: "1.1.0", closeToTray: true, startMinimized: false, launchAtLogin: false, trayHintShown: true, lastSection: "home",
   listSort: "score", listSortDescending: true, reportsOfferAfterCrash: true, reportsLogErrors: true, reportsIncludeLog: true, reportsLastSeen: null, legacyImported: true,
 };
@@ -134,10 +134,22 @@ let account: AccountPrefs = {
   welcomeDone: !demo.has("welcome"), exportLastTab: "file",
 };
 
+/** Как ядро: новым записям — дата добавления. */
+function stampItems(next: SearchSettings, before: SearchSettings): SearchSettings {
+  const stamp = <T extends { items?: Record<string, SourceItem> }>(part: T, values: string[], old: string[]): T =>
+    ({ ...part, items: Object.fromEntries(values.map((v) => [v, old.includes(v) ? part.items?.[v] ?? {} : { ...part.items?.[v], addedAt: new Date().toISOString() }])) });
+  return {
+    ...next,
+    rss: stamp(next.rss, next.rss.feeds, before.rss.feeds),
+    telegram: stamp(next.telegram, next.telegram.channels, before.telegram.channels),
+    vk: stamp(next.vk, next.vk.communities, before.vk.communities),
+  };
+}
+
 function defaultSettings(): SearchSettings {
   return {
     rss: { enabled: true, intervalHours: 2, feeds: ["https://www.fl.ru/rss/all.xml"], keywords: [] },
-    telegram: { enabled: true, intervalHours: 3, channels: ["teleworko", "freetasks"], maxPages: 3, keywords: ["сайт", "бот", "crm"] },
+    telegram: { enabled: true, intervalHours: 3, channels: ["teleworko", "freetasks"], items: { freetasks: { addedAt: ago(24 * 9), intervalHours: 24 } }, maxPages: 3, keywords: ["сайт", "бот", "crm"] },
     vk: { enabled: false, intervalHours: 6, communities: [], pageSize: 20, maxPages: 3, keywords: [] },
     osm: {
       enabled: true, intervalHours: 120, regions: ["Казань", "Санкт-Петербург"], categories: (catalog.categories as OsmCategory[]).map((c) => ({ ...c })),
@@ -184,7 +196,7 @@ let profile: { name: string | null; avatar: string | null } = { name: null, avat
 let signedEmail = "alex@example.ru";
 const session = (): SessionInfo => ({
   id: cloud ? "cloud-1" : "alex", displayName: profile.name ?? (cloud ? signedEmail : "alex"), avatar: profile.avatar,
-  cloudUser: cloud ? { id: "1", email: signedEmail, newEmail: null, confirmed: true } : null, databasePath: "/Users/demo/Library/Application Support/Customers/demo/leads.db",
+  cloudUser: cloud ? { id: "1", email: signedEmail, newEmail: null, confirmed: true } : null, databasePath: "C:\\Users\\demo\\AppData\\Local\\Customers\\demo\\leads.db",
 });
 
 let update: UpdateInfo = {
@@ -252,9 +264,16 @@ export const hubDemo = {
   models: ["demo-model-7b", "llama3.1"],
   /** Что «сервер» сообщает о модели; null — догадка по названию, как в ядре. */
   caps: null as { vision: boolean | null; audio: boolean | null } | null,
+  /** Облачные провайдеры: подключения и последний запрос к ним. */
+  cloud: [] as { provider: string; keyTail: string; baseUrl: string }[],
+  cloudModels: [{ id: "demo-cloud-large", vision: true, audio: false }, { id: "demo-cloud-mini", vision: false, audio: false }] as CloudAiModel[],
+  cloudReply: ((_provider: string, _body: { messages: { role: string }[] }): AiChatReply => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ облачной модели." } }] })) as (provider: string, body: { messages: { role: string }[] }) => AiChatReply | Promise<AiChatReply>,
   /** Ответ модели на запрос; по умолчанию — короткий текст. */
   reply: ((_body: { messages: { role: string; content?: string | null }[] }): AiChatReply => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ локальной модели." } }] })) as (body: { messages: { role: string; content?: string | null }[] }) => AiChatReply,
-  reset() { this.blob = {}; this.notified = []; this.caps = null; this.models = ["demo-model-7b", "llama3.1"]; this.reply = () => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ локальной модели." } }] }); },
+  reset() {
+    this.cloud = []; this.cloudModels = [{ id: "demo-cloud-large", vision: true, audio: false }, { id: "demo-cloud-mini", vision: false, audio: false }];
+    this.cloudReply = () => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ облачной модели." } }] });
+    this.blob = {}; this.notified = []; this.caps = null; this.models = ["demo-model-7b", "llama3.1"]; this.reply = () => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ локальной модели." } }] }); },
 };
 
 export async function call(cmd: string, args: Record<string, unknown>): Promise<unknown> {
@@ -271,6 +290,17 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     return { vision: /vision|-vl|llava|gemma3|omni/.test(m) ? true : null, audio: /audio|omni|voxtral/.test(m) ? true : null };
   }
   if (cmd === "ai_notify") { hubDemo.notified.push({ title: String(args.title), body: String(args.body) }); return null; }
+  if (cmd === "cloud_ai_state") return structuredClone(hubDemo.cloud);
+  if (cmd === "cloud_ai_connect") {
+    const key = String(args.apiKey).trim();
+    if (!key) throw { code: "", message: "Вставьте ключ API целиком, без пробелов." };
+    if (key.startsWith("bad")) throw { code: "", message: "Провайдер не принял ключ API (код 401)." };
+    hubDemo.cloud = [...hubDemo.cloud.filter((c) => c.provider !== args.provider), { provider: String(args.provider), keyTail: key.slice(-4), baseUrl: args.provider === "custom" ? String(args.baseUrl) : "" }];
+    return structuredClone(hubDemo.cloudModels);
+  }
+  if (cmd === "cloud_ai_disconnect") { hubDemo.cloud = hubDemo.cloud.filter((c) => c.provider !== args.provider); return null; }
+  if (cmd === "cloud_ai_models") return structuredClone(hubDemo.cloudModels);
+  if (cmd === "cloud_ai_chat") return hubDemo.cloudReply(String(args.provider), args.body as { messages: { role: string }[] });
   if (cmd === "ai_chat") return hubDemo.reply(args.body as { messages: { role: string; content?: string | null }[] });
   if (cmd === "ws_market") {
     const ws = (await wsCall("ws_state", {}, () => leads)) as WsState;
@@ -434,12 +464,14 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     case "set_zoom":
       if (typeof document !== "undefined") (document.body.style as CSSStyleDeclaration & { zoom: string }).zoom = String(args.scale);
       return null;
+    case "do_not_disturb":
+      return false;
     case "power_state":
       return { systemSaver: false, batteryPercent: 78, charging: true };
     case "search_overview":
       return { settings, hasVkToken: hasVk, problems: { fl_ru: null, telegram_channels: null, vk_communities: settings.vk.enabled && !hasVk ? "нужен сервисный ключ VK" : null, osm_organizations: null }, autoSearchMinutes: account.autoSearchMinutes };
     case "set_search_settings":
-      settings = args.settings as SearchSettings;
+      settings = stampItems(args.settings as SearchSettings, settings);
       emit("search-settings");
       return null;
     case "set_vk_token":
@@ -532,7 +564,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
           ] }
         : { show: false };
     case "paths_info":
-      return { root: "/Users/demo/Library/Application Support/Lead Generator", logs: "/Users/demo/Library/Logs/LeadGenerator", documents: "/Users/demo/Documents", errorLog: "/Users/demo/Library/Logs/LeadGenerator/errors.log" };
+      return { root: "C:\\Users\\demo\\AppData\\Local\\Customers", logs: "C:\\Users\\demo\\AppData\\Local\\Customers\\Logs", documents: "C:\\Users\\demo\\Documents", errorLog: "C:\\Users\\demo\\AppData\\Local\\Customers\\Logs\\errors.log" };
     case "error_log":
       return ["2026-11-05 12:01:10 Канал freetasks: превышено время ожидания"];
     case "crash_reports":

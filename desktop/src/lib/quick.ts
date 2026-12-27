@@ -1,4 +1,4 @@
-// Быстрый поиск (пакет G5, docs/QUICK_SEARCH.md): действия окна Ctrl/Cmd+K и порядок результатов.
+// Быстрый поиск (пакет G5, docs/QUICK_SEARCH.md): действия окна Ctrl+K и порядок результатов.
 
 import type { CrmRecord } from "../api/types";
 import { can, ENTITIES, type EntityType } from "./crm";

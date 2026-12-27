@@ -1,6 +1,6 @@
 // Источники лидов: ключи совпадают с Rust-ядром.
 
-import type { SearchSettings } from "../api/types";
+import type { SearchSettings, SourceItem } from "../api/types";
 
 export interface SourceMeta {
   key: string;
@@ -32,6 +32,15 @@ export function sourceItemCount(s: SearchSettings, group: SourceMeta["group"]): 
     case "vk": return s.vk.communities.length;
     case "osm": return s.osm.regions.length;
   }
+}
+
+/** Своя частота ленты, канала или сообщества, часы. Чаще раза в 2 часа площадки не опрашиваются (как автопоиск). */
+export const ITEM_INTERVALS = [2, 3, 6, 12, 24, 48, 120, 168];
+
+/** Назначить записи свою частоту; 0 — «По умолчанию». */
+export function setItemInterval(items: Record<string, SourceItem>, value: string, hours: number): Record<string, SourceItem> {
+  const { intervalHours: _old, ...rest } = items[value] ?? {};
+  return { ...items, [value]: hours ? { ...rest, intervalHours: hours } : rest };
 }
 
 export const INTERVAL_OPTIONS = [1, 2, 3, 6, 12, 24, 48, 120, 168].map((h) => h);

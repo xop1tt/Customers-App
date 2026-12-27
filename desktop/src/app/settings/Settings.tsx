@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../ui/icons";
 import { IconButton, SubContext } from "../../ui/kit";
 import { subsectionsOf } from "./subsections";
-import { markSettingsSeen, sectionIsNew, subIsNew, useUnseenSettings } from "../../lib/newSettings";
+import { endSettingsVisit, markSettingsSeen, sectionIsNew, subIsNew, useUnseenSettings } from "../../lib/newSettings";
 import { type SettingsSection, openSettings, setState, useStore } from "../../state/store";
 import { Appearance, SystemSection } from "./Appearance";
 import { NotificationsSection, SearchSection } from "./SearchSection";
@@ -13,6 +13,7 @@ import { SourcesSection } from "./SourcesSection";
 import { OutreachSection } from "./OutreachSection";
 import { ReportsSection, UpdatesSection } from "./SystemSections";
 import { AiSection } from "./AiSection";
+import { CloudAiSection } from "./CloudAiSection";
 import { settingsAvailable } from "../../lib/webScope";
 
 interface Item { id: SettingsSection; title: string; icon: string }
@@ -36,6 +37,7 @@ export const CATEGORIES: { title: string; items: Item[] }[] = [
   ] },
   { title: "Ai", items: [
     { id: "ai", title: "Локальная модель", icon: "bot" },
+    { id: "aicloud", title: "Облачные модели", icon: "cloud" },
   ] },
   { title: "Данные", items: [
     { id: "data", title: "Копии и перенос", icon: "database" },
@@ -58,6 +60,8 @@ export function Settings() {
   const update = useStore((s) => s.update);
   const appVersion = useStore((s) => s.boot?.version ?? s.update?.current ?? "");
   const admin = useStore((s) => canAdminister(s.ws?.active ? s.ws.permissions : undefined));
+  // Закрытые настройки снимаются с экрана, поэтому новый показ начинается с чистого посещения (до первой отрисовки строк).
+  useState(endSettingsVisit);
   const fresh = useUnseenSettings();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -70,7 +74,7 @@ export function Settings() {
   const subs = subsectionsOf(current.id, true);
   const activeSub = subs.find((x) => x.id === sub)?.id ?? subs[0]?.id ?? null;
   // Открытый раздел или подраздел перестаёт считаться новым.
-  useEffect(() => { if (section) markSettingsSeen(current.id, subs.length > 1 ? activeSub : null); }, [section, current.id, activeSub, subs.length]);
+  useEffect(() => { if (section) markSettingsSeen(current.id, subs.length > 1 ? activeSub : null); else endSettingsVisit(); }, [section, current.id, activeSub, subs.length]);
   if (!section) return null;
   const hasUpdate = update && ["available", "ready", "downloading"].includes(update.phase);
   return createPortal(
@@ -138,6 +142,7 @@ export function Settings() {
               {current.id === "reports" && <ReportsSection />}
               {current.id === "updates" && <UpdatesSection />}
               {current.id === "ai" && <AiSection />}
+              {current.id === "aicloud" && <CloudAiSection />}
             </div>
             </SubContext.Provider>
           </div>
