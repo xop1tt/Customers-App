@@ -14,6 +14,7 @@ export interface NewSetting {
 
 export const NEW_SETTINGS: NewSetting[] = [
   { id: "2026-11-gsearch", section: "system", sub: "gsearch" },
+  { id: "2026-12-cloud-ai", section: "aicloud", sub: "providers" },
 ];
 
 const KEY = "customers.settingsSeen";

@@ -7,8 +7,9 @@ import type {
   LeadEvent, MailAccount, MailProviderInfo, MailState, PathsInfo, PowerState, ReleaseSummary, SearchOverview, SearchSettings,
   SearchStatus, Snapshot, SyncStatus, UpdateInfo, WhatsNew, LaunchStage,
   CrmRecord, WsAuditItem, WsAuditQuery, WsCard, WsCollection, WsConflict, WsConverted, WsInvitation, WsIncoming, WsInvite, WsOp, WsQuery, WsPresence, WsRoles, WsState, TeamMember, MemberPatch, ChatPoll, Department, RecordScope,
-  AiCaps, AiChatReply, ImportBatch, ImportFile, ImportOptions, ImportPreview, ImportResult, StageChange, CrmExportField, CrmExportRequest, CrmMergeInfo, CrmMergeRequest,
+  AiCaps, AiChatReply, CloudAiModel, ImportBatch, ImportFile, ImportOptions, ImportPreview, ImportResult, StageChange, CrmExportField, CrmExportRequest, CrmMergeInfo, CrmMergeRequest,
 } from "./types";
+import type { CloudConnection, CloudProvider } from "../lib/cloudAi";
 
 const ids = (ids: string[]) => ({ ids });
 
@@ -181,6 +182,12 @@ export const api = {
   aiCapabilities: (baseUrl: string, apiKey: string | undefined, model: string) => call<AiCaps>("ai_capabilities", { baseUrl, apiKey: apiKey ?? null, model }),
   aiNotify: (title: string, body: string) => call<void>("ai_notify", { title, body }),
   aiChat: (baseUrl: string, apiKey: string | undefined, body: unknown) => call<AiChatReply>("ai_chat", { baseUrl, apiKey: apiKey ?? null, body }),
+  // облачные модели: ключ уходит в ядро и обратно не возвращается
+  cloudAiState: () => call<CloudConnection[]>("cloud_ai_state"),
+  cloudAiConnect: (provider: CloudProvider, apiKey: string, baseUrl: string, folder: string) => call<CloudAiModel[]>("cloud_ai_connect", { provider, apiKey, baseUrl, folder }),
+  cloudAiDisconnect: (provider: CloudProvider) => call<void>("cloud_ai_disconnect", { provider }),
+  cloudAiModels: (provider: CloudProvider) => call<CloudAiModel[]>("cloud_ai_models", { provider }),
+  cloudAiChat: (provider: CloudProvider, body: unknown) => call<AiChatReply>("cloud_ai_chat", { provider, body }),
   wsMarket: <T = unknown>(action: string, args: Record<string, unknown> = {}) => call<T>("ws_market", { action, args }),
 
   // обновления

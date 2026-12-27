@@ -45,7 +45,11 @@ describe("пузырёк «Новое»", () => {
   it("просмотренное не возвращается; открыть другой подраздел метку не снимает", () => {
     markSettingsSeen("system", "startup");
     const first = open("system");
-    expect(badges(first)).toHaveLength(1);
+    // У каждого раздела с новым — своя метка.
+    expect(badges(first)).toHaveLength(new Set(NEW_SETTINGS.map((n) => n.section)).size);
+    cleanup();
+    markSettingsSeen("aicloud", "providers");
+    expect(badges(open("system"))).toHaveLength(1);
     cleanup();
     markSettingsSeen("system", "gsearch");
     const nav = open("account");

@@ -13,6 +13,7 @@ const HOSTS = {
   b24: "https://b24.e2e.example",
   dl: "https://dl.e2e.example",
   cloud: "https://cloud.e2e.example",
+  ai: "https://ai.e2e.example",
 };
 
 const RSS = `<?xml version="1.0" encoding="UTF-8"?>

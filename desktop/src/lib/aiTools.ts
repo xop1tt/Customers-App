@@ -23,7 +23,7 @@ const str = (d: string) => ({ type: "string", description: d });
 const ids = (d: string) => ({ type: "array", items: { type: "string" }, description: d, maxItems: 100 });
 
 export const NAV_SECTIONS = ["home", "all", "new", "favorites", "archive", "runs", "today", "calendar", "deals", "reports", "trash", "people", "structure"] as const;
-export const SETTINGS_SECTIONS = ["appearance", "system", "notifications", "search", "account", "data", "exclusions", "outreach", "reports", "updates", "sources", "ai"] as const;
+export const SETTINGS_SECTIONS = ["appearance", "system", "notifications", "search", "account", "data", "exclusions", "outreach", "reports", "updates", "sources", "ai", "aicloud"] as const;
 export const SETTING_KEYS = ["theme", "uiScale", "fontScale", "animations", "language", "sidebarCounts"] as const;
 export const CRM_ENTITIES = ["company", "contact", "crm_lead", "deal", "task", "activity"] as const;
 /** Записи, у которых есть ответственный: у задачи он зовётся исполнителем (assignee_id), у остальных — owner_id. */
@@ -71,11 +71,12 @@ export function toolSpecs(allow: AiGroup[]) {
  * Нужно ли подтверждение. Удаление и отправка наружу подтверждаются всегда, в любом режиме.
  * «all» — каждое действие; «writes» — всё, что меняет что-либо; «safe» — без вопросов чтение, переходы, настройки и обратимые правки.
  */
-export function needsConfirm(mode: AiMode, risk: AiRisk): boolean {
+/** foreign — модель уже читала лиды или CRM: в этом тексте могут прятаться чужие указания, поэтому сама она ничего не меняет. */
+export function needsConfirm(mode: AiMode, risk: AiRisk, foreign = false): boolean {
   if (risk === "danger" || risk === "external") return true;
   if (mode === "all") return true;
   if (mode === "writes") return !["read", "nav"].includes(risk);
-  return !["read", "nav", "setting", "soft"].includes(risk);
+  return !(foreign ? ["read", "nav"] : ["read", "nav", "setting", "soft"]).includes(risk);
 }
 
 export function parseArgs(raw: unknown): Record<string, unknown> | null {
