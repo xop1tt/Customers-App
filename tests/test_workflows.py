@@ -270,13 +270,17 @@ def test_gate_fails_unless_every_job_succeeded_or_was_skipped():
     assert gate("success failure") == 1 and gate("success cancelled") == 1 and gate("success") == 0
 
 
-def test_ci_checks_cover_lint_lock_tests_and_both_desktop_builds():
+def test_ci_checks_cover_lint_lock_tests_and_desktop_build():
     desktop = load("desktop.yml")
     steps = " ".join(s.get("run", "") for j in desktop["jobs"].values() for s in j.get("steps", []))
     for needed in ("cargo fmt", "cargo clippy", "cargo metadata", "--locked", "npm ci", "npm run typecheck", "npm test", "cargo test", "npx tauri build"):
         assert needed in steps, needed
     names = [m["name"] for m in desktop["jobs"]["build"]["strategy"]["matrix"]["include"]]
-    assert names == ["macOS universal", "Windows x64"]
+    assert names == ["Windows x64"], "сборка macOS в PR убрана (ADR-114), её делает только release.yml"
+    # Тесты ядра в PR — на Ubuntu и Windows; macOS проверяется только сборкой релиза (ADR-114).
+    assert desktop["jobs"]["rust"]["strategy"]["matrix"]["os"] == ["ubuntu-24.04", "windows-latest"]
+    release = load("release.yml")["jobs"]
+    assert "macos" in release and "universal-apple-darwin" in " ".join(s.get("run", "") for s in release["macos"]["steps"])
 
 
 def test_ci_checks_rust_dependencies_with_cargo_deny():
@@ -471,6 +475,26 @@ def _run_changes(name, files, tmp_path):
 )
 def test_desktop_checks_only_what_changed(files, relevant, core, tmp_path):
     assert _run_changes("desktop.yml", files, tmp_path) == {"relevant": relevant, "core": core}
+
+
+@pytest.mark.parametrize(
+    "files,relevant",
+    [
+        (["supabase/migrations/1.sql"], "true"),
+        (["desktop/src/api/web/backend.ts"], "true"),
+        (["desktop/package.json"], "true"),          # веб-тесты на стенде зависят от jsdom и vitest (ADR-113)
+        (["desktop/package-lock.json"], "true"),
+        (["desktop/src/app/App.tsx"], "false"),
+        (["docs/ci.md"], "false"),
+    ],
+)
+def test_cloud_runs_for_server_web_layer_and_npm_dependencies(files, relevant, tmp_path):
+    assert _run_changes("cloud.yml", files, tmp_path) == {"relevant": relevant}
+
+
+def test_cloud_push_paths_match_pull_request_filter():
+    paths = load("cloud.yml")[True]["push"]["paths"]
+    assert {"desktop/package.json", "desktop/package-lock.json"} <= set(paths)
 
 
 def test_core_jobs_need_core_changes_and_run_in_parallel():
