@@ -13,6 +13,7 @@ const autoTitle = (m: number) => (m === 0 ? "Выключен" : m < 60 ? `Ка�
 export function SearchSection() {
   const a = useStore((s) => s.account);
   const overview = useStore((s) => s.overview);
+  const paused = useStore((s) => s.energySaving && !s.device.energySearch);
   if (!a) return null;
   const enabled = overview ? [overview.settings.rss.enabled, overview.settings.telegram.enabled, overview.settings.vk.enabled, overview.settings.osm.enabled].filter(Boolean).length : 0;
   return (
@@ -27,8 +28,9 @@ export function SearchSection() {
         <SettingRow title="Источники" hint={`Включено источников: ${enabled} из 4`}>
           <Button onClick={() => openSettings("sources")}>Настроить источники</Button>
         </SettingRow>
-      <SeeAlso items={[{ section: "sources", label: "Источники" }, { section: "exclusions", label: "Исключения из поиска" }, { section: "notifications", label: "Уведомления о новых лидах" }, { section: "system", sub: "startup", label: "Работа в фоне" }]} />
+      <SeeAlso items={[{ section: "sources", label: "Источники" }, { section: "exclusions", label: "Исключения из поиска" }, { section: "notifications", label: "Уведомления о новых лидах" }, { section: "system", sub: "startup", label: "Работа в фоне" }, { section: "system", sub: "power", label: "Система — экономия энергии" }]} />
       </Group>
+      {paused && a.autoSearchMinutes > 0 && <Notice tone="info" action={<Button small onClick={() => openSettings("system", "power")}>Настроить</Button>}>Идёт экономия энергии: автопоиск приостановлен.</Notice>}
       {enabled === 0 && <Notice tone="warn">Все источники выключены, поиск ничего не найдёт.</Notice>}
     </>
   );

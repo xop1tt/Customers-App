@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_CHECK_HOURS: u32 = 24;
 pub const DEFAULT_LIGHT_THRESHOLD: u32 = 20;
+/// Варианты проверки обновлений при экономии энергии (подписи — в `Appearance.tsx`); 0 — как обычно.
+pub const ENERGY_UPDATE_HOURS: [u32; 5] = [0, 24, 72, 168, 336];
+pub const DEFAULT_ENERGY_UPDATE_HOURS: u32 = 72;
 
 /// Группы боковой панели, которые можно свернуть.
 /// Элементы интерфейса, цвет которых настраивается отдельно (ADR-104). Иконки — поле `accent`.
@@ -68,6 +71,10 @@ pub struct DevicePrefs {
     /// Автоматический облегчённый режим: при режиме экономии системы или низком заряде батареи.
     pub light_mode_auto: bool,
     pub light_mode_threshold: u32,
+    /// Искать лиды автоматически, пока идёт экономия энергии. Кнопки поиска работают всегда.
+    pub energy_search: bool,
+    /// Как часто проверять обновления во время экономии энергии, часы; 0 — как обычно. Чаще обычного не бывает.
+    pub energy_update_hours: u32,
     pub check_updates: bool,
     pub update_check_hours: u32,
     pub last_update_check: Option<String>,
@@ -125,6 +132,8 @@ impl Default for DevicePrefs {
             sidebar_collapsed: vec![],
             light_mode_auto: true,
             light_mode_threshold: DEFAULT_LIGHT_THRESHOLD,
+            energy_search: false,
+            energy_update_hours: DEFAULT_ENERGY_UPDATE_HOURS,
             check_updates: true,
             update_check_hours: DEFAULT_CHECK_HOURS,
             last_update_check: None,
@@ -180,8 +189,21 @@ impl DevicePrefs {
         self.sidebar_collapsed.retain(|g| SIDEBAR_GROUPS.contains(&g.as_str()) && seen.insert(g.clone()));
         self.light_mode_threshold = self.light_mode_threshold.clamp(5, 50);
         self.update_check_hours = normalized_hours(self.update_check_hours);
+        if !ENERGY_UPDATE_HOURS.contains(&self.energy_update_hours) {
+            self.energy_update_hours = DEFAULT_ENERGY_UPDATE_HOURS;
+        }
         if !["score", "date", "title", "source"].contains(&self.list_sort.as_str()) {
             self.list_sort = "score".into();
+        }
+    }
+
+    /// Интервал проверки обновлений с учётом экономии энергии.
+    pub fn update_interval(&self, energy_saving: bool) -> u32 {
+        let usual = normalized_hours(self.update_check_hours);
+        if energy_saving {
+            usual.max(self.energy_update_hours)
+        } else {
+            usual
         }
     }
 
@@ -423,6 +445,20 @@ mod tests {
         assert_eq!(f.value.auto_search_minutes, 0, "выключить можно");
         f.patch(&json!({"autoSearchMinutes": 480}));
         assert_eq!(f.value.auto_search_minutes, 480);
+    }
+
+    #[test]
+    fn energy_saving_only_makes_update_checks_rarer() {
+        let mut p = DevicePrefs::default();
+        assert!(!p.energy_search, "автопоиск при экономии энергии по умолчанию выключен");
+        assert_eq!((p.update_interval(false), p.update_interval(true)), (24, 72));
+        p.update_check_hours = 168;
+        assert_eq!(p.update_interval(true), 168, "чаще обычного не проверяем");
+        (p.update_check_hours, p.energy_update_hours) = (1, 0);
+        assert_eq!(p.update_interval(true), 1, "как обычно");
+        p.energy_update_hours = 5;
+        p.normalize();
+        assert_eq!(p.energy_update_hours, 72);
     }
 
     #[test]

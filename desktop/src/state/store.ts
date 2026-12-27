@@ -8,7 +8,7 @@ import type {
   AccountPrefs, AuthCallback, BootInfo, ChatPoll, MarketInstalled, TeamMember, DevicePrefs, SearchOverview, SearchStatus, SessionInfo, Snapshot, SyncStatus, UpdateInfo, WsCollection, WsIncoming, WsState,
 } from "../api/types";
 import { type LeadFilter, type SectionId, emptyFilter } from "../lib/leads";
-import { type LightModeReason, evaluate } from "../lib/powerPolicy";
+import { type LightModeReason, energySaving, evaluate } from "../lib/powerPolicy";
 
 export type Phase = "loading" | "error" | "auth" | "welcome" | "ready";
 export type SettingsSection = "appearance" | "system" | "notifications" | "search" | "account" | "data" | "exclusions" | "outreach" | "reports" | "updates" | "sources" | "ai" | "aicloud";
@@ -34,6 +34,8 @@ export interface AppState {
   sync: SyncStatus | null;
   update: UpdateInfo | null;
   lightMode: LightModeReason | null;
+  /** Идёт экономия энергии (независимо от того, отключаются ли при ней анимации). */
+  energySaving: boolean;
   toasts: Toast[];
   authCallback: AuthCallback | null;
   /** Интерфейс */
@@ -83,7 +85,7 @@ export interface AppState {
 export const DEFAULT_DEVICE: DevicePrefs = {
   accent: null, accentParts: {}, fontScale: 1, theme: "system", language: "system", uiScale: 1, navWidth: 260, navOpen: true, navHidden: false, inspectorWidth: 400, inspectorShown: true, compactRows: false, animations: true,
   sidebarHidden: [], sidebarHiddenSources: [], sidebarOrder: [], sidebarSourceOrder: [], sidebarCounts: true, sidebarSources: true, sidebarHover: true, sidebarCollapsed: [],
-  lightModeAuto: true, lightModeThreshold: 20, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: null, backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true, lastSeenVersion: null,
+  lightModeAuto: true, lightModeThreshold: 20, energySearch: false, energyUpdateHours: 72, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: null, backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true, lastSeenVersion: null,
   closeToTray: true, startMinimized: false, launchAtLogin: false, trayHintShown: false, lastSection: "home", listSort: "score",
   listSortDescending: true, reportsOfferAfterCrash: true, reportsLogErrors: true, reportsIncludeLog: true, reportsLastSeen: null, legacyImported: false,
 };
@@ -92,7 +94,7 @@ const EMPTY_SNAP: Snapshot = { leads: [], sources: [], pipelineErrors: [], exclu
 
 const initial: AppState = {
   conn: "online", chatPopup: false, bellOpen: false, phase: "loading", error: null, boot: null, session: null, device: DEFAULT_DEVICE, account: null, snap: EMPTY_SNAP, overview: null,
-  search: { running: false, progress: null, lastReport: null }, sync: null, update: null, lightMode: null, toasts: [], authCallback: null,
+  search: { running: false, progress: null, lastReport: null }, sync: null, update: null, lightMode: null, energySaving: false, toasts: [], authCallback: null,
   section: "home", selection: [], anchor: null, filter: emptyFilter(), settings: null, settingsSub: null, exportOpen: false, quickOpen: false, whatsNewOpen: false, reportOpen: false, customizeNav: false, navPeek: false, aiOpen: false,
   ws: null, collections: [], collectionId: null, record: null, workspaceOpen: false, incoming: [], collectionEdit: null, wsVersion: 0, profileId: null, team: [], chat: null, chatOpen: null, market: null, marketInstalled: [],
 };
@@ -249,7 +251,7 @@ export async function checkPower() {
   try {
     const p = await api.powerState();
     const d = state.device;
-    setState({ lightMode: evaluate(p, d.lightModeAuto, d.lightModeThreshold) });
+    setState({ lightMode: evaluate(p, d.lightModeAuto, d.lightModeThreshold), energySaving: energySaving(p, d.lightModeThreshold) });
   } catch { /* нет данных об энергопитании */ }
 }
 

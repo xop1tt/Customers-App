@@ -20,6 +20,9 @@ export function evaluate(state: PowerState, automatic: boolean, threshold: numbe
   return null;
 }
 
+/** Идёт ли экономия энергии: от неё зависят автопоиск и проверка обновлений (то же правило в ядре, `PowerState`). */
+export const energySaving = (state: PowerState, threshold: number): boolean => evaluate(state, true, threshold) !== null;
+
 export function explanation(r: LightModeReason): string {
   return r.kind === "systemSaver"
     ? "Включён режим энергосбережения системы: тяжёлые анимации и эффекты отключены."

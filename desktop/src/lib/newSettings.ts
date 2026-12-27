@@ -17,6 +17,10 @@ const LIST = [
   { id: "2026-11-gsearch", section: "system", sub: "gsearch" },
   { id: "2026-12-cloud-ai", section: "aicloud", sub: "providers" },
   { id: "2026-12-quiet-windows", section: "notifications" },
+  { id: "2026-12-source-rss", section: "sources", sub: "fl_ru" },
+  { id: "2026-12-source-telegram", section: "sources", sub: "telegram_channels" },
+  { id: "2026-12-source-vk", section: "sources", sub: "vk_communities" },
+  { id: "2026-12-energy", section: "system", sub: "power" },
 ] as const satisfies readonly NewSetting[];
 
 /** Код метки: опечатку в `isNew` ловит проверка типов. */

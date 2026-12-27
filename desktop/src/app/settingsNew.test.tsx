@@ -21,7 +21,7 @@ describe("категории настроек", () => {
 });
 
 describe("пузырёк «Новое»", () => {
-  const open = (section: "account" | "system", sub: string | null = null) => {
+  const open = (section: "account" | "system" | "sources", sub: string | null = null) => {
     setState({ settings: section, settingsSub: sub });
     render(<Settings />);
     return screen.getByRole("navigation", { name: "Разделы настроек" });
@@ -37,6 +37,7 @@ describe("пузырёк «Новое»", () => {
   });
 
   it("внутри раздела пузырёк стоит у подраздела «Поиск» и пропадает, когда его открыли", () => {
+    markSettingsSeen("system", "power"); // у «Энергии» своя метка, проверяется отдельно
     const nav = open("system");
     const subs = within(nav).getByRole("group", { name: /Подразделы: Система/ });
     const search = within(subs).getByRole("button", { name: /Поиск/ });
@@ -47,8 +48,8 @@ describe("пузырёк «Новое»", () => {
   });
 
   it("просмотренное не возвращается; открыть другой подраздел метку не снимает", () => {
-    // Метки остальных разделов здесь ни при чём: считаем их просмотренными.
-    for (const n of NEW_SETTINGS) if (n.section !== "system") markSettingsSeen(n.section, n.sub ?? null);
+    // Метки остальных разделов и подразделов здесь ни при чём: считаем их просмотренными.
+    for (const n of NEW_SETTINGS) if (n.section !== "system" || n.sub !== "gsearch") markSettingsSeen(n.section, n.sub ?? null);
     markSettingsSeen("system", "startup");
     const first = open("system");
     expect(badges(first)).toHaveLength(1);
@@ -68,6 +69,28 @@ describe("пузырёк «Новое»", () => {
     act(() => openSettings("system", "power"));
     act(() => openSettings("system", "gsearch"));
     expect(rowBadge("Поле поиска в шапке")).toBeNull();
+  });
+
+  it("экономия энергии: пузырьки у обоих новых параметров и ни у одного старого", async () => {
+    setState({ device: await api.devicePrefs() });
+    open("system", "power");
+    expect(rowBadge("Искать лиды при экономии энергии")).toBeInTheDocument();
+    expect(rowBadge("Проверять обновления при экономии энергии")).toBeInTheDocument();
+    expect(rowBadge("Порог заряда")).toBeNull();
+  });
+
+  it("источники: пузырёк у списка со своей частотой, отдельно в RSS, Telegram и VK; у карт его нет", async () => {
+    setState({ overview: await api.searchOverview() });
+    for (const [sub, title] of [["fl_ru", "Ленты"], ["telegram_channels", "Каналы"], ["vk_communities", "Сообщества"]] as const) {
+      open("sources", sub);
+      const head = screen.getByRole("heading", { name: title }).parentElement!;
+      expect(badges(head)).toHaveLength(1);
+      cleanup();
+    }
+    open("sources", "osm_organizations");
+    const heads = [...document.querySelectorAll<HTMLElement>(".group-head")];
+    expect(heads.length).toBeGreaterThan(0);
+    for (const h of heads) expect(badges(h)).toHaveLength(0);
   });
 
   it("закрыли настройки и открыли снова — пузырька у функции уже нет", async () => {
