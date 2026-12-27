@@ -916,10 +916,6 @@ button.pick-row:hover { background: var(--bg-hover); }
 .titlebar-center { flex: 0 1 560px; min-width: 200px; display: flex; justify-content: center; -webkit-app-region: no-drag; }
 .titlebar-center .gsearch { flex: 1 1 auto; max-width: 560px; }
 .titlebar .gsearch-input { height: 30px; font-size: var(--fs-sm); background: var(--bg-input); }
-.titlebar-dots { display: flex; gap: 9px; padding-right: 12px; -webkit-app-region: no-drag; }
-.titlebar-dot { width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; }
-.titlebar-dot.close { background: #ff5f57; } .titlebar-dot.min { background: #febc2e; } .titlebar-dot.max { background: #28c840; }
-.titlebar-dot:hover { filter: brightness(1.15); }
 .titlebar-win { display: flex; height: 100%; -webkit-app-region: no-drag; }
 .titlebar-win button { width: 50px; height: 100%; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-2); }
 .titlebar-win button:hover { background: var(--bg-hover); color: var(--text); }
@@ -927,7 +923,6 @@ button.pick-row:hover { background: var(--bg-hover); }
 .titlebar-toggle { -webkit-app-region: no-drag; color: var(--text-2); }
 .titlebar-toggle[aria-pressed="true"] { color: var(--text); }
 .titlebar-side.end .titlebar-toggle { margin-right: 8px; }
-.titlebar.mac .titlebar-side.end .titlebar-toggle { margin-right: 10px; }
 
 /* Пузырёк «Новое» у раздела или подраздела настроек. */
 .new-badge { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 10px; line-height: 15px; font-weight: 600; letter-spacing: 0.02em; background: var(--badge-bg); color: var(--badge-fg); }

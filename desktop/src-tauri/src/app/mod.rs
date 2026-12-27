@@ -121,10 +121,6 @@ pub struct Env {
     pub errors: ErrorLog,
     pub version: AppVersion,
     pub device_id: String,
-    /// Идентификатор приложения (bundle id) для проверки скачанного обновления на macOS.
-    pub bundle_id: String,
-    /// Путь к «.app» (macOS): куда ставить обновление.
-    pub app_bundle: Option<std::path::PathBuf>,
     /// Обновляться можно (установленная копия, а не запуск из сборки/разработки).
     pub can_update: bool,
     /// Ограничения для тестов: ускоренные паузы.
@@ -247,8 +243,6 @@ pub mod testing {
             cloud,
             version: AppVersion::parse("1.1.0").unwrap(),
             device_id: "DEVICE-1".into(),
-            bundle_id: "local.leadgenerator.app".into(),
-            app_bundle: None,
             can_update,
             sleeper: crate::search::http::no_sleep(),
             startup_search: None,

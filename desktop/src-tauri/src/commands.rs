@@ -386,13 +386,11 @@ pub fn clear_error_log(core: C<'_>) {
     core.env.errors.clear();
 }
 
-/// Свежие отчёты о сбоях: системные (macOS) и собственные (паника); новее, чем уже предлагалось.
+/// Свежие отчёты о сбоях (паника), новее, чем уже предлагалось.
 #[tauri::command]
 pub fn crash_reports(core: C<'_>) -> Value {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
     let newer = core.env.device_prefs().reports_last_seen.as_deref().and_then(crate::util::parse_date);
-    let system = if cfg!(target_os = "macos") { reports::system_report_dirs(&home) } else { vec![] };
-    let found = reports::find(&system, Some(&core.env.paths.crashes()), newer);
+    let found = reports::find(&core.env.paths.crashes(), newer);
     Value::Array(found.iter().map(|f| json!({"path": f.path, "date": crate::util::format_date(&f.date), "kind": f.kind})).collect())
 }
 
@@ -402,16 +400,14 @@ pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
     let mut text = format!("Customers {}, {} {}\n", core.env.version, std::env::consts::OS, std::env::consts::ARCH);
-    // Читаются только отчёты о сбоях из тех же папок, что показывает crash_reports, а не любой файл.
-    let home_dir = PathBuf::from(&home);
-    let system = if cfg!(target_os = "macos") { reports::system_report_dirs(&home_dir) } else { vec![] };
-    let allowed = reports::find(&system, Some(&core.env.paths.crashes()), None);
+    // Читаются только отчёты о сбоях из той же папки, что показывает crash_reports, а не любой файл.
+    let allowed = reports::find(&core.env.paths.crashes(), None);
     if let Some(file) = path.and_then(|p| allowed.into_iter().find(|f| f.path == std::path::Path::new(&p))) {
         if let Ok(raw) = std::fs::read_to_string(&file.path) {
             if let Some(fp) = reports::fingerprint(&file.kind, &raw) {
                 text.push_str(&format!("Отпечаток сбоя: {fp} ({})\n\n", file.kind));
             }
-            text.push_str(&reports::summary(&raw, 25, 4000));
+            text.push_str(&reports::summary(&raw, 4000));
             text.push('\n');
         }
     }

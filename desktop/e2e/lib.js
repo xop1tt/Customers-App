@@ -75,8 +75,7 @@ const E2E = (() => {
     const btn = $(".account-btn");
     if (!btn) {
       // Панель разделов скрыта (узкое окно): то же самое делает сочетание ⌘/Ctrl+, .
-      const mac = /Mac/i.test(navigator.platform);
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: !mac, metaKey: mac, bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
       return waitFor(() => $(".settings"), "окно настроек");
     }
     click(btn, "учётная запись");

@@ -1,6 +1,6 @@
 # CLAUDE.md — правила работы в репозитории Customers
 
-Customers — бесплатная CRM со встроенным поиском клиентов для macOS и Windows. Владелец и единственный разработчик —
+Customers — бесплатная CRM со встроенным поиском клиентов для Windows (macOS убран, ADR-115). Владелец и единственный разработчик —
 Maksim (не программист); код пишет Claude Code. Отвечать и писать документацию — по-русски.
 
 ## 1. Что где
@@ -8,7 +8,7 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 | Путь | Что |
 |---|---|
 | `desktop/src` | интерфейс: React + TypeScript (`app/` экраны, `state/` хранилище, `api/` вызовы ядра, веб-слой `api/web` (ADR-109) и демо-бэкенды `mock*.ts`, `lib/` чистая логика, `ui/` кит, `styles/` токены) |
-| `desktop/src-tauri/src` | Rust-ядро `customers_lib`: `commands.rs` (тонкие команды) → `app/` (Core), `workspace/` (CRM, команды `ws_*`), `search/` (генератор лидов), `cloud/` (Auth, синхронизация, Realtime), `secrets.rs` (Keychain/DPAPI), `db.rs`/`store.rs` (SQLCipher) |
+| `desktop/src-tauri/src` | Rust-ядро `customers_lib`: `commands.rs` (тонкие команды) → `app/` (Core), `workspace/` (CRM, команды `ws_*`), `search/` (генератор лидов), `cloud/` (Auth, синхронизация, Realtime), `secrets.rs` (DPAPI), `db.rs`/`store.rs` (SQLCipher) |
 | `supabase/migrations` | схема PostgreSQL: RLS, RPC, триггеры. Источник истины для прав и инвариантов CRM |
 | `supabase/functions` | Edge Functions на Deno (письма, удаление аккаунта, неактивные аккаунты) |
 | `supabase/tests` | pytest на одноразовом стенде Supabase (`supabase/tests/stack/up.sh`) |
@@ -56,7 +56,7 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 Из корня: `python -m pytest` (проверки репозитория, `requirements-dev.txt`). Облачные тесты: `python -m pytest supabase/tests` при запущенном
 стенде. В контейнере нет Docker: стенд поднимается без него (Postgres 16 + бинарники GoTrue/PostgREST/Deno в
 `/var/tmp`, см. память проекта) или проверяется только в CI `cloud.yml`. Windows-код (DPAPI,
-установщик) проверяется только в CI; macOS-код (Keychain) — только сборкой релиза, в проверках PR macOS нет (ADR-114).
+установщик) проверяется только в CI.
 
 ## 5. Тесты
 
@@ -78,12 +78,13 @@ Maksim (не программист); код пишет Claude Code. Отвеч�
 
 ## 7. Кроссплатформенность и интерфейс
 
-* Одно приложение для macOS 12+ и Windows 10+; поведение одинаковое. Масштабы Windows 100–200 % и минимальное окно
+* Приложение только для Windows 10+ (ADR-115): код и сборки для macOS не добавлять. Linux — только для разработки и
+  тестов (ядро на Ubuntu в CI), не выпускается. Масштабы Windows 100–200 % и минимальное окно
   880×560 должны работать.
 * Дизайн Flat Dark: непрозрачные плоские поверхности, без стекла, размытия и градиентов. Цвета и размеры — токены
   `styles/tokens.css`. Тексты интерфейса — русские, английский через `lib/i18n.en.ts` (ключ — русская строка).
 * Существенные изменения интерфейса — сначала макеты на согласование (пакет C1).
-* Демо в браузере: `npm run dev`, флаги URL `?team ?auth ?welcome ?cloud ?local ?update ?whatsnew ?reports ?platform=windows ?splash` (`?splash=download`, `?splash=install` — этапы заставки обновления).
+* Демо в браузере: `npm run dev`, флаги URL `?team ?auth ?welcome ?cloud ?local ?update ?whatsnew ?reports ?splash` (`?splash=download`, `?splash=install` — этапы заставки обновления).
 
 ## 8. Релизы
 

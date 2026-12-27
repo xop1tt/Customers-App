@@ -94,7 +94,7 @@ describe("экран входа", () => {
   it("на экране входа нет выбора «на этом компьютере»: вход только в облако", async () => {
     const { AuthScreen } = await import("./Auth");
     const { setState: set } = await import("../state/store");
-    set({ phase: "auth", boot: { version: "1", platform: "macos", cloudAvailable: true, hasUsers: true, existingInstall: false, session: null, device: { rememberedUser: null } } as never });
+    set({ phase: "auth", boot: { version: "1", platform: "windows", cloudAvailable: true, hasUsers: true, existingInstall: false, session: null, device: { rememberedUser: null } } as never });
     const { container } = render(<AuthScreen />);
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByText("На этом компьютере")).toBeNull();

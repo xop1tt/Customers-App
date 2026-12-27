@@ -8,7 +8,7 @@ import { BASE_AUTO } from "../lib/autoScale";
 import { watchUiBusy } from "../lib/uiBusy";
 import { isTauri } from "../api/backend";
 import { isHidden } from "../lib/visibility";
-import { copyText, isMac, readText } from "../lib/platform";
+import { copyText, readText } from "../lib/platform";
 import { Icon } from "../ui/icons";
 import { ConfirmHost, MenuHost, TooltipHost, installInputContextMenu } from "../ui/overlay";
 import { IconButton, Spinner } from "../ui/kit";
@@ -106,8 +106,7 @@ export function App() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const mod = isMac() ? e.metaKey : e.ctrlKey;
-      if (!mod || e.altKey) return;
+      if (!e.ctrlKey || e.altKey) return;
       const st = getState();
       if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "_" || e.key === "0") {
         e.preventDefault();

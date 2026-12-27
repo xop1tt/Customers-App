@@ -97,12 +97,6 @@ fn home_dir(app: &AppHandle) -> PathBuf {
     app.path().home_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-/// Приложение внутри «.app» (macOS): …/Customers.app/Contents/MacOS/customers → …/Customers.app
-fn app_bundle() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.ancestors().find(|p| p.extension().and_then(|e| e.to_str()) == Some("app")).map(Path::to_path_buf)
-}
-
 pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
     let home = home_dir(app);
     let local = if cfg!(windows) { app.path().local_data_dir().ok() } else { None };
@@ -127,8 +121,7 @@ pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
     let cloud =
         cloud_config.map(|config| Arc::new(CloudAuth::new(config, transport.clone(), Arc::new(SecretSessionStore(secrets.clone())), device_id.clone())));
     let events: Arc<dyn crate::app::Events> = Arc::new(TauriEvents(app.clone()));
-    let bundle = app_bundle();
-    let can_update = !cfg!(debug_assertions) && if cfg!(target_os = "macos") { bundle.is_some() } else { cfg!(windows) };
+    let can_update = !cfg!(debug_assertions) && cfg!(windows);
     Ok(Arc::new(Env {
         device: Mutex::new(PrefsFile::load(&paths.device_prefs())),
         keys: DatabaseKeys::new(secrets.clone()),
@@ -141,8 +134,6 @@ pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
         cloud,
         version,
         device_id,
-        bundle_id: app.config().identifier.clone(),
-        app_bundle: bundle,
         can_update,
         sleeper: real_sleeper(),
         // Поиск лидов при открытии программы: через несколько секунд, чтобы сначала открылось окно и база.
@@ -234,14 +225,6 @@ fn setup_tray(app: &AppHandle, core: Arc<Core>) -> tauri::Result<()> {
     let lang = ui_lang();
     let menu = build_tray_menu(app, lang, &tray_text::status(lang, false, 0), false, false)?;
     let mut builder = TrayIconBuilder::with_id("tray").tooltip(tray_text::text(lang).tooltip).menu(&menu).show_menu_on_left_click(false);
-    // macOS: прозрачный «шаблонный» значок, система сама делает его светлым или тёмным под строку меню.
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png")) {
-            builder = builder.icon(icon).icon_as_template(true);
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -285,40 +268,6 @@ fn setup_tray(app: &AppHandle, core: Arc<Core>) -> tauri::Result<()> {
         .build(app)?;
     refresh_tray(app);
     Ok(())
-}
-
-// ------------------------------------------------------------------ значок в Dock (macOS)
-
-/// Значок приложения в Dock: чёрная плитка в тёмной теме системы, белая в светлой.
-#[cfg(target_os = "macos")]
-pub fn set_dock_icon(dark: bool) {
-    use objc2::AnyThread;
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSApplication, NSImage};
-    use objc2_foundation::NSData;
-    let png: &[u8] = if dark { include_bytes!("../icons/dock-dark.png") } else { include_bytes!("../icons/dock-light.png") };
-    let Some(mtm) = MainThreadMarker::new() else { return };
-    let data = NSData::with_bytes(png);
-    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
-        // SAFETY: вызывается в главном потоке (проверено выше), изображение живёт до конца вызова.
-        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn follow_system_theme(app: &AppHandle) {
-    // Первый раз сразу, потом при каждой смене темы системы. Окно запрашивает тему у системы, пока её не задали явно.
-    if let Some(w) = app.get_webview_window(MAIN) {
-        let dark = !matches!(w.theme(), Ok(tauri::Theme::Light));
-        let app2 = app.clone();
-        let _ = app.run_on_main_thread(move || set_dock_icon(dark));
-        w.on_window_event(move |event| {
-            if let WindowEvent::ThemeChanged(theme) = event {
-                let dark = !matches!(theme, tauri::Theme::Light);
-                let _ = app2.run_on_main_thread(move || set_dock_icon(dark));
-            }
-        });
-    }
 }
 
 // ------------------------------------------------------------------ обновления: заставка при запуске и установка в простое
@@ -450,8 +399,6 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     setup_tray(&handle, core.clone())?;
     #[cfg(e2e)]
     crate::e2e::install(&handle);
-    #[cfg(target_os = "macos")]
-    follow_system_theme(&handle);
     #[cfg(windows)]
     if let Some(w) = handle.get_webview_window(MAIN) {
         webview_autofill::enable(&w);
@@ -466,20 +413,19 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         MAIN_ALLOWED.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
-    // Ссылки возврата: приложение уже открыто (macOS) или запущено второй копией (Windows, через single-instance).
+    // Ссылки возврата: приложение запущено второй копией (Windows, через single-instance).
     {
         let (h, c) = (handle.clone(), core.clone());
         app.deep_link().on_open_url(move |event| handle_deep_links(&h, &c, event.urls().iter().map(|u| u.to_string()).collect()));
         if let Ok(Some(urls)) = app.deep_link().get_current() {
             handle_deep_links(&handle, &core, urls.iter().map(|u| u.to_string()).collect());
         }
-        #[cfg(any(windows, target_os = "linux"))]
         let _ = app.deep_link().register_all();
     }
 
     // Окно: закрытие в трей, запуск свёрнутым при автозапуске.
-    // Системная рамка не нужна: у окна свой заголовок (TitleBar.tsx). Выключаем её и в коде, чтобы на macOS
-    // не появлялся второй ряд кнопок «светофора», даже если настройка окна из tauri.conf.json не применилась.
+    // Системная рамка не нужна: у окна свой заголовок (TitleBar.tsx). Выключаем её и в коде, даже если настройка
+    // окна из tauri.conf.json не применилась.
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.set_decorations(false);
     }
@@ -517,7 +463,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Делает общий runtime tokio доступным на главном потоке.
 /// Синхронные команды Tauri и setup идут на главном потоке без контекста tokio, а `tokio::spawn` без него паникует;
-/// в релизной сборке (panic = abort) это молча роняет приложение, как при запуске 1.2.0 на macOS.
+/// в релизной сборке (panic = abort) это молча роняет приложение, как при запуске 1.2.0.
 pub fn enter_async_runtime() -> tokio::runtime::EnterGuard<'static> {
     let handle: &'static tokio::runtime::Handle = Box::leak(Box::new(tauri::async_runtime::handle().inner().clone()));
     handle.enter()
@@ -539,11 +485,5 @@ pub fn run() {
     #[cfg(e2e)]
     let builder = builder.on_page_load(crate::e2e::on_page_load);
     let app = builder.build(tauri::generate_context!()).expect("не удалось создать окно приложения");
-    app.run(|app, event| {
-        #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = event {
-            show_main(app);
-        }
-        let _ = (app, event);
-    });
+    app.run(|_app, _event| {});
 }

@@ -17,7 +17,7 @@ const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
 const flag = (name) => args.includes(`--${name}`);
 
-const platform = { darwin: "macos", win32: "windows", linux: "linux" }[process.platform];
+const platform = { win32: "windows", linux: "linux" }[process.platform];
 const root = __dirname;
 const bin = path.resolve(opt("bin", ""));
 const dir = path.resolve(opt("dir", path.join(os.tmpdir(), `customers-e2e-${process.pid}`)));
@@ -90,8 +90,7 @@ async function launch({ phase, server }) {
 
 function screenshot(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (platform === "macos") spawnSync("screencapture", ["-x", file]);
-  else if (platform === "windows") {
+  if (platform === "windows") {
     const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save('${file}')`;
     spawnSync("powershell", ["-NoProfile", "-Command", ps]);
   }

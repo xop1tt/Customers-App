@@ -8,7 +8,7 @@ use crate::cloud::auth::{CallbackResult, CloudUser};
 use crate::cloud::error::CloudError;
 use crate::cloud::validation;
 use crate::db::DbKey;
-use crate::prefs::{self, AccountPrefs, PrefsFile};
+use crate::prefs::{AccountPrefs, PrefsFile};
 use crate::search::settings::SearchSettings;
 use crate::store::LeadStore;
 use serde::Serialize;
@@ -163,13 +163,7 @@ impl Core {
     pub fn boot_info(&self) -> BootInfo {
         BootInfo {
             version: self.env.version.to_string(),
-            platform: if cfg!(windows) {
-                "windows"
-            } else if cfg!(target_os = "macos") {
-                "macos"
-            } else {
-                "linux"
-            },
+            platform: if cfg!(windows) { "windows" } else { "linux" },
             cloud_available: self.env.cloud_available(),
             session: self.info(),
             device: self.env.device.lock().unwrap().to_json(),
@@ -193,18 +187,13 @@ impl Core {
         }
     }
 
-    /// Один раз: настройки UserDefaults macOS и ненужные секреты версии 1.0.
+    /// Один раз: ненужные секреты версии 1.0.
     fn import_legacy(&self) {
         let env = &self.env;
         if env.device_prefs().legacy_imported {
             return;
         }
         let mut patch = serde_json::Map::new();
-        if let Some(defaults) = env.paths.legacy_defaults.as_deref().and_then(prefs::read_defaults_plist) {
-            if let Value::Object(o) = prefs::legacy_device_patch(&defaults) {
-                patch.extend(o);
-            }
-        }
         // Токен GitHub, ключ шифрования и запомненный локальный вход версии 1.0 больше не нужны.
         for name in ["github.token", "state.secret", "session.user"] {
             let _ = env.secrets.delete(name);

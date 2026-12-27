@@ -1,7 +1,7 @@
-# Customers: приложение для macOS и Windows
+# Customers: приложение для Windows
 
-Одна кодовая база на **Tauri 2**: интерфейс на React + TypeScript (Vite), ядро на Rust. Поведение и внешний вид на macOS
-(Apple Silicon и Intel) и Windows 10/11 совпадают. Дизайн «Flat Dark»: тёмные непрозрачные поверхности, без стекла,
+Кодовая база на **Tauri 2**: интерфейс на React + TypeScript (Vite), ядро на Rust. Приложение выпускается только для
+Windows 10/11 (ADR-115); Linux нужен лишь для разработки и тестов. Дизайн «Flat Dark»: тёмные непрозрачные поверхности, без стекла,
 размытия и прозрачности, небольшие радиусы, акцентный цвет по необходимости.
 
 ```
@@ -23,7 +23,7 @@ src-tauri/           ядро (Rust)
   src/app/           сессия, события, трей, обновления, команды для интерфейса
   tests/stack.rs     сквозные проверки с локальным стеком Supabase (пропускаются без переменных LG_STACK_*)
 installer/           установщик Inno Setup и проверка установки для Windows
-scripts/             set-version.cjs (версия из тега), make-dmg.sh, screenshots.cjs
+scripts/             set-version.cjs (версия из тега), screenshots.cjs
 ```
 
 ## Разработка
@@ -33,7 +33,7 @@ scripts/             set-version.cjs (версия из тега), make-dmg.sh, 
 ```bash
 cd desktop
 npm ci
-npm run dev            # интерфейс в браузере с демо-данными (?team, ?auth, ?welcome, ?cloud, ?local, ?update, ?whatsnew, ?reports, ?platform=windows)
+npm run dev            # интерфейс в браузере с демо-данными (?team, ?auth, ?welcome, ?cloud, ?local, ?update, ?whatsnew, ?reports, ?splash)
 npx tauri dev          # настоящее приложение
 npm run typecheck && npm test
 cargo test --manifest-path src-tauri/Cargo.toml
@@ -47,9 +47,7 @@ npm run shots          # скриншоты интерфейса в 1080p, 1440p
 ## Сборка
 
 ```bash
-npx tauri build --bundles app --target universal-apple-darwin   # macOS, универсальный .app
-./scripts/make-dmg.sh out/Customers.dmg path/to/Customers.app     # dmg с ярлыком «Программы»
-npx tauri build --no-bundle                                       # Windows: src-tauri/target/release/customers.exe
+npx tauri build --no-bundle    # Windows: src-tauri/target/release/customers.exe
 ```
 
 Установщик для Windows собирает Inno Setup из `installer/Customers.iss`, проверяет его `installer/check.ps1`.

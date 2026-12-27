@@ -1,12 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/** Менеджеры паролей (Связка ключей, Edge/WebView2) подсказывают вход по подсказкам autocomplete. */
+/** Менеджеры паролей (Edge/WebView2) подсказывают вход по подсказкам autocomplete. */
 async function show(search: string) {
   window.history.pushState({}, "", search);
   const { AuthScreen } = await import("./Auth");
   const { setState } = await import("../state/store");
-  setState({ phase: "auth", boot: { version: "1", platform: "macos", cloudAvailable: true, hasUsers: true, existingInstall: false, session: null, device: { rememberedUser: null } } as never });
+  setState({ phase: "auth", boot: { version: "1", platform: "windows", cloudAvailable: true, hasUsers: true, existingInstall: false, session: null, device: { rememberedUser: null } } as never });
   return render(<AuthScreen />);
 }
 const attrs = (c: HTMLElement) => Array.from(c.querySelectorAll("input:not([type=checkbox])")).map((i) => [i.getAttribute("type"), i.getAttribute("name"), i.getAttribute("autocomplete")]);

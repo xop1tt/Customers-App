@@ -30,7 +30,7 @@ export function Appearance() {
   return (
     <>
       <Group title="Оформление" sub="look">
-        <SettingRow title="Тема оформления" hint="«Как в системе» следует за светлой или тёмной темой macOS и Windows.">
+        <SettingRow title="Тема оформления" hint="«Как в системе» следует за светлой или тёмной темой Windows.">
           <Select width={170} value={d.theme} options={THEMES} onChange={(v) => void patchDevice({ theme: v })} label="Тема оформления" />
         </SettingRow>
         <SettingRow title="Язык интерфейса" hint="Для «Как в системе» берётся язык системы: русский или английский.">

@@ -37,17 +37,13 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
       "icons/icon.ico"
     ],
     "targets": [
-      "app"
+      "nsis"
     ],
     "category": "Business",
-    "shortDescription": "CRM со встроенным поиском клиентов",
-    "macOS": {
-      "minimumSystemVersion": "12.0"
-    }
+    "shortDescription": "CRM со встроенным поиском клиентов"
   },
   "plugins": {
     "deep-link": {

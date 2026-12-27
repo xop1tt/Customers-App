@@ -25,7 +25,7 @@ const RSS = `<?xml version="1.0" encoding="UTF-8"?>
 <description>Нужен логотип для пекарни</description><pubDate>__DATE__</pubDate></item>
 </channel></rss>`;
 
-/** Ответ GitHub о релизе: тег, описание, установщики для macOS и Windows с контрольной суммой, которая не совпадёт с файлом. */
+/** Ответ GitHub о релизе: тег, описание, установщик Windows с контрольной суммой, которая не совпадёт с файлом. */
 function release(tag) {
   const v = tag.replace(/^v/, "");
   const zero = "0".repeat(64);
@@ -34,7 +34,7 @@ function release(tag) {
     tag_name: tag, name: `Customers ${v}`, draft: false, prerelease: false,
     body: `## Что нового\n- Проверочный релиз ${v}\n- Исправления`, html_url: `https://github.com/xop1tt/Customers-App/releases/tag/${tag}`,
     published_at: "2026-11-12T00:00:00Z",
-    assets: [asset(`Customers-${tag}-macOS.dmg`), asset(`Customers-${tag}-windows-x64-setup.exe`)],
+    assets: [asset(`Customers-${tag}-windows-x64-setup.exe`)],
   };
 }
 

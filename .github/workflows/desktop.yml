@@ -1,11 +1,11 @@
 name: Desktop
 
-# Одно приложение для macOS и Windows (Tauri 2: Rust + React + TypeScript), папка desktop/.
+# Приложение для Windows (Tauri 2: Rust + React + TypeScript), папка desktop/ (ADR-115).
 # Проверяется только то, что изменилось (задача changes):
 #   * интерфейс (типы, тесты, release-check, сборка) — при любом изменении в desktop/, кроме документации;
 #   * Rust-ядро на Ubuntu и Windows и рабочая сборка Windows x64 — только когда менялось ядро (desktop/src-tauri,
-#     миграции) или этот файл. Правка одного интерфейса ядро не меняет, его не пересобираем. Код под macOS
-#     собирает только release.yml (ADR-114).
+#     миграции) или этот файл. Правка одного интерфейса ядро не меняет, его не пересобираем. Тесты ядра идут и на Ubuntu:
+#     Linux нужен только для разработки и тестов, приложение под него не выпускается.
 # Все задачи идут параллельно, чтобы PR ждал не дольше самой медленной. Секреты в этом файле не используются.
 on:
   push:
@@ -96,8 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS убран (решение Maksim 2026-12-27, ADR-114): раннеры macOS часто не достаются вовремя. Код под macOS
-        # компилируется и проверяется только при сборке релиза (release.yml).
+        # Приложение выпускается только для Windows (ADR-115); macOS здесь нет.
         os: [ubuntu-24.04, windows-latest]
     defaults:
       run:
@@ -179,8 +178,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Сборка macOS в PR убрана (решение Maksim 2026-12-27, ADR-114): раннеры macOS часто не достаются за отведённое
-          # время. Пакет для macOS по-прежнему собирает release.yml.
           - name: Windows x64
             os: windows-latest
             args: --no-bundle

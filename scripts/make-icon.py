@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Рисует desktop/src-tauri/icons/source.png (нужен Pillow): буква C на тёмной плитке в стиле macOS.
+"""Рисует desktop/src-tauri/icons/source.png (нужен Pillow): буква C на тёмной плитке.
 
-Значок один и тёмный, без светлого варианта и без подмены в Dock: при выходе из приложения
-Dock показывает значок из пакета (из него же делаются icon.icns и icon.ico: npx tauri icon src-tauri/icons/source.png), поэтому он должен быть таким же, как при работе.
+Значок один и тёмный, без светлого варианта (из него делаются icon.ico и PNG для Windows: scripts/make-app-icons.py).
 Геометрия задана числами ниже; desktop/src-tauri/icons/AppIcon.svg повторяет её, а проверки в
 tests/test_icon.py следят, что буква по центру и с отступами.
 """
