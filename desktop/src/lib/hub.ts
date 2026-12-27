@@ -1,5 +1,7 @@
-// Настройки локальной модели («Ai»). Встроенных интеграций в приложении больше нет (ADR-083): каталог «Коннекторы» наполняют только сторонние компании.
+// Настройки помощника «Ai»: локальная модель и выбор облачной (`lib/cloudAi.ts`; ключи облака — только в ядре). Встроенных интеграций в приложении больше нет (ADR-083): каталог «Коннекторы» наполняют только сторонние компании.
 // Здесь только описания и чистая логика: сеть, секреты и хранение — в ядре (`hub_*`, `ai_*`).
+
+import { type CloudConfig, defaultCloud, normalizeCloud } from "./cloudAi";
 
 export type AiMode = "writes" | "all" | "safe";
 export type AiProvider = "lmstudio" | "ollama" | "llamacpp" | "jan" | "custom";
@@ -45,10 +47,17 @@ export const defaultAi = (): AiConfig => ({
 
 /** Сохранённые настройки. Поля `vision` и `audio` старых версий (переключатели «модель понимает…») больше не читаются:
  * это определяется автоматически. Поле `integrations` старых версий (адреса вебхуков и токены мессенджеров) при первом сохранении стирается. */
-export interface HubConfig { ai: AiConfig }
+export interface HubConfig {
+  ai: AiConfig;
+  cloud: CloudConfig;
+  /** Открытая вкладка чата Ai. */
+  chat: AiChatKind;
+}
+export type AiChatKind = "cloud" | "local";
+export const defaultHub = (): HubConfig => ({ ai: defaultAi(), cloud: defaultCloud(), chat: "local" });
 
 export function normalizeHub(raw: unknown): HubConfig {
-  const o = (raw && typeof raw === "object" ? raw : {}) as { ai?: Partial<AiConfig> };
+  const o = (raw && typeof raw === "object" ? raw : {}) as { ai?: Partial<AiConfig>; cloud?: unknown; chat?: unknown };
   const d = defaultAi();
   const a = o.ai ?? {};
   const ai: AiConfig = {
@@ -64,7 +73,7 @@ export function normalizeHub(raw: unknown): HubConfig {
     allow: Array.isArray(a.allow) ? a.allow.filter((g): g is AiGroup => AI_GROUPS.some((x) => x.id === g)) : d.allow,
     notify: a.notify !== false,
   };
-  return { ai };
+  return { ai, cloud: normalizeCloud(o.cloud), chat: o.chat === "cloud" ? "cloud" : "local" };
 }
 
 /** Локальный ли адрес: для остальных в настройках Ai показывается предупреждение, что разговор уходит из компьютера. */

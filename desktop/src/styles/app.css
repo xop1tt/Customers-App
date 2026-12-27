@@ -738,6 +738,9 @@ button.pick-row:hover { background: var(--bg-hover); }
 .ai-chat.over { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .ai-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
 .ai-head .tag { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }
+.ai-tabs .select { max-width: 100%; }
+.ai-where { margin: 0; padding: 8px 14px 0; font-size: var(--fs-sm); flex: none; }
 .ai-empty { flex: 1; min-height: 0; overflow-y: auto; display: grid; place-items: center; padding: 12px; }
 .ai-log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .ai-hint ul { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }

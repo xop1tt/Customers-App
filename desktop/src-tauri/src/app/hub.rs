@@ -18,7 +18,7 @@ fn text_of(cfg: &Value, key: &str) -> String {
     cfg.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
 }
 
-fn cut(text: &str, max: usize) -> String {
+pub(super) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -27,7 +27,7 @@ fn cut(text: &str, max: usize) -> String {
     s
 }
 
-fn json_post(url: String, body: &Value, headers: Vec<(String, String)>, timeout: f64) -> HttpRequest {
+pub(super) fn json_post(url: String, body: &Value, headers: Vec<(String, String)>, timeout: f64) -> HttpRequest {
     let mut h = vec![("Content-Type".to_string(), "application/json".to_string()), ("Accept".to_string(), "application/json".to_string())];
     h.extend(headers);
     HttpRequest { method: "POST".into(), url, headers: h, body: Some(serde_json::to_vec(body).unwrap_or_default()), timeout }
@@ -151,7 +151,7 @@ impl AiCaps {
         self.vision.is_some() && self.audio.is_some()
     }
     /// Дополняет неизвестное тем, что знает `other`; уже известное не меняется.
-    fn fill(&mut self, other: AiCaps) {
+    pub(super) fn fill(&mut self, other: AiCaps) {
         self.vision = self.vision.or(other.vision);
         self.audio = self.audio.or(other.audio);
     }
@@ -210,6 +210,7 @@ pub fn caps_from_name(model: &str) -> AiCaps {
         "gpt-5",
         "gemini",
         "claude",
+        "grok-4",
         "mistral-small-3.1",
         "mistral-small3.1",
         "omni",

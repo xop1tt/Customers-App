@@ -5,7 +5,7 @@ import { IN_TEST } from "./wsMock";
 import catalog from "../../src-tauri/data/osm_catalog.json";
 import type {
   AccountPrefs, BootInfo, DevicePrefs, DrivesState, Exclusion, ExclusionKind, Lead, OsmCategory, SearchSettings, SourceItem, SearchStatus, SessionInfo, Snapshot, SourceReport,
-  SyncStatus, UpdateInfo, WsState, AiChatReply, LaunchStage,
+  SyncStatus, UpdateInfo, WsState, AiChatReply, CloudAiModel, LaunchStage,
 } from "./types";
 import { wsCall } from "./wsMock";
 import { teamCall } from "./chatMock";
@@ -264,9 +264,16 @@ export const hubDemo = {
   models: ["demo-model-7b", "llama3.1"],
   /** Что «сервер» сообщает о модели; null — догадка по названию, как в ядре. */
   caps: null as { vision: boolean | null; audio: boolean | null } | null,
+  /** Облачные провайдеры: подключения и последний запрос к ним. */
+  cloud: [] as { provider: string; keyTail: string; baseUrl: string }[],
+  cloudModels: [{ id: "demo-cloud-large", vision: true, audio: false }, { id: "demo-cloud-mini", vision: false, audio: false }] as CloudAiModel[],
+  cloudReply: ((_provider: string, _body: { messages: { role: string }[] }): AiChatReply => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ облачной модели." } }] })) as (provider: string, body: { messages: { role: string }[] }) => AiChatReply | Promise<AiChatReply>,
   /** Ответ модели на запрос; по умолчанию — короткий текст. */
   reply: ((_body: { messages: { role: string; content?: string | null }[] }): AiChatReply => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ локальной модели." } }] })) as (body: { messages: { role: string; content?: string | null }[] }) => AiChatReply,
-  reset() { this.blob = {}; this.notified = []; this.caps = null; this.models = ["demo-model-7b", "llama3.1"]; this.reply = () => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ локальной модели." } }] }); },
+  reset() {
+    this.cloud = []; this.cloudModels = [{ id: "demo-cloud-large", vision: true, audio: false }, { id: "demo-cloud-mini", vision: false, audio: false }];
+    this.cloudReply = () => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ облачной модели." } }] });
+    this.blob = {}; this.notified = []; this.caps = null; this.models = ["demo-model-7b", "llama3.1"]; this.reply = () => ({ choices: [{ message: { role: "assistant", content: "Это демо-ответ локальной модели." } }] }); },
 };
 
 export async function call(cmd: string, args: Record<string, unknown>): Promise<unknown> {
@@ -283,6 +290,17 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     return { vision: /vision|-vl|llava|gemma3|omni/.test(m) ? true : null, audio: /audio|omni|voxtral/.test(m) ? true : null };
   }
   if (cmd === "ai_notify") { hubDemo.notified.push({ title: String(args.title), body: String(args.body) }); return null; }
+  if (cmd === "cloud_ai_state") return structuredClone(hubDemo.cloud);
+  if (cmd === "cloud_ai_connect") {
+    const key = String(args.apiKey).trim();
+    if (!key) throw { code: "", message: "Вставьте ключ API целиком, без пробелов." };
+    if (key.startsWith("bad")) throw { code: "", message: "Провайдер не принял ключ API (код 401)." };
+    hubDemo.cloud = [...hubDemo.cloud.filter((c) => c.provider !== args.provider), { provider: String(args.provider), keyTail: key.slice(-4), baseUrl: args.provider === "custom" ? String(args.baseUrl) : "" }];
+    return structuredClone(hubDemo.cloudModels);
+  }
+  if (cmd === "cloud_ai_disconnect") { hubDemo.cloud = hubDemo.cloud.filter((c) => c.provider !== args.provider); return null; }
+  if (cmd === "cloud_ai_models") return structuredClone(hubDemo.cloudModels);
+  if (cmd === "cloud_ai_chat") return hubDemo.cloudReply(String(args.provider), args.body as { messages: { role: string }[] });
   if (cmd === "ai_chat") return hubDemo.reply(args.body as { messages: { role: string; content?: string | null }[] });
   if (cmd === "ws_market") {
     const ws = (await wsCall("ws_state", {}, () => leads)) as WsState;
