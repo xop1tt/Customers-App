@@ -168,7 +168,7 @@ button.th:hover { color: var(--text); }
 button.kpi:not(:disabled):hover { background: var(--bg-hover); }
 .kpi-label { font-size: var(--fs-sm); color: var(--text-2); }
 .kpi-value { font-size: var(--fs-xxl); font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kpi-hint { font-size: var(--fs-sm); max-width: 100%; }
+.kpi-hint { font-size: var(--fs-sm); max-width: 100%; white-space: normal; }
 @media (max-width: 760px) { .kpi { border-right: 0; border-bottom: 1px solid var(--line); } .kpi:last-child { border-bottom: 0; } }
 .home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; align-items: start; }
 .panel { border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; }
@@ -233,6 +233,10 @@ button.kpi:not(:disabled):hover { background: var(--bg-hover); }
 .settings-item { display: flex; flex-direction: column; gap: 1px; }
 .settings-subs { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px 18px; padding-left: 8px; border-left: 1px solid var(--line-strong); }
 .nav-sub { display: flex; align-items: center; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-sm); text-align: left; }
+/* Названия на других языках длиннее русских: переносятся на вторую строку, а не обрезаются. */
+.settings-nav .nav-item { height: auto; min-height: 32px; }
+.settings-nav .nav-sub { height: auto; min-height: 28px; }
+.settings-nav .nav-item > .ellipsis, .settings-nav .nav-sub > .ellipsis { white-space: normal; overflow-wrap: break-word; hyphens: auto; line-height: 1.3; padding: 3px 0; }
 .nav-sub:hover { background: var(--bg-hover); color: var(--text); }
 .nav-sub.active { background: var(--bg-active); color: var(--text); }
 .settings-crumb { color: var(--text-3); font-weight: 450; }
@@ -593,7 +597,7 @@ button.pick-row:hover { background: var(--bg-hover); }
 .rail { flex: none; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0 10px; background: var(--bg-rail); border-right: 1px solid var(--line); box-sizing: border-box; }
 .rail-brand { display: flex; margin-bottom: 8px; }
 .rail-brand img { border-radius: 7px; }
-.rail-btn { position: relative; width: 56px; height: 48px; border: 0; border-radius: var(--r-lg); background: transparent; color: var(--text-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: 10px; cursor: pointer; transition: background var(--t), color var(--t); }
+.rail-btn { position: relative; width: 56px; height: 48px; padding: 0; border: 0; border-radius: var(--r-lg); background: transparent; color: var(--text-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: 10px; cursor: pointer; transition: background var(--t), color var(--t); }
 .rail-btn { color: var(--accent-icon); }
 .rail-btn:hover { background: var(--bg-hover); color: var(--accent-icon-hover); }
 .rail-btn.active { background: var(--accent-icon-soft); color: var(--accent-icon); }

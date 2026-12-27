@@ -1,5 +1,5 @@
 // Язык интерфейса. Тексты в коде написаны по-русски; перевод берётся из словаря по русской строке: английский — `i18n.en.ts`,
-// остальные — `locales/<язык>.json` (загружаются, когда язык выбран). Устройство и правила — docs/I18N.md (ADR-116).
+// остальные — `locales/<язык>.json` (загружаются, когда язык выбран). Устройство и правила — docs/I18N.md (ADR-120).
 // Перевод делается на лету: `translate` для строки и `startDomTranslation` для всего окна (текст, подсказки, поля).
 // Нет перевода — берётся базовый язык (de-AT → de), затем английский, затем русский: новый текст не ломает экран.
 
@@ -85,7 +85,9 @@ function compile(lang: Language): Compiled {
   const plurals = new Map<string, string>();
   const rules = new Map<string, Rule>();
   for (const d of chain(lang)) {
-    for (const [key, out] of Object.entries(d)) {
+    for (const [raw, value] of Object.entries(d)) {
+      // Пробелы по краям страница сохраняет сама, поэтому в словаре они не важны.
+      const key = raw.trim(), out = value.trim();
       if (!key.includes("{")) {
         if (key.split("|").length === 3) { if (!plurals.has(key)) plurals.set(key, out); } else if (!exact.has(key)) exact.set(key, out);
         continue;
@@ -98,12 +100,19 @@ function compile(lang: Language): Compiled {
         literal += text.length;
         source += escape(text);
         if (m[2] !== undefined) { source += `(?:${m[2].split("|").map(escape).join("|")})`; literal += 1; }
-        else source += m[1] ? "(\\d[\\d\\s.,]*)" : "(.+?)";
+        else if (m[1]) source += "(\\d[\\d\\s.,’]*)";
+        // Вставка вплотную к слову бывает пустой: «Задачи${n ? ` · ${n}` : ""}».
+        else source += /\S$/.test(text) || (!m.index && /^\p{L}/u.test(key.slice(m[0].length))) ? "(.*?)" : "(.+?)";
         last = m.index + m[0].length;
       }
       const tail = key.slice(last);
       rules.set(id, { re: new RegExp(`^${source}${escape(tail)}$`, "s"), out, literal: literal + tail.length + (key.includes("${#") ? 0.5 : 0) });
     }
+  }
+  // Слово без числа («сделка» в журнале): формы уже есть у «сделка|сделки|сделок».
+  for (const [key, out] of plurals) {
+    const forms = out.split("|");
+    key.split("|").forEach((word, i) => { if (!exact.has(word)) exact.set(word, forms[Math.min(i, forms.length - 1)] ?? out); });
   }
   const numbers = new Intl.PluralRules(LOCALES[lang].intl);
   // Чем длиннее неизменяемая часть шаблона, тем он точнее: «Каждые ${n} ч» раньше, чем «${n} ч».
@@ -159,6 +168,7 @@ export function translate(ru: string): string | null {
 }
 
 function translateCore(core: string, c: Compiled, depth = 0): string | null {
+  if (depth > 0 && produced.has(core)) return null; // уже готовое слово, например из `plural`
   const exact = c.exact.get(core) ?? c.exact.get(core.replace(/\s+/g, " "));
   if (exact !== undefined) return exact;
   if (depth > 2 || !hasCyrillic(core)) return null;
@@ -170,12 +180,21 @@ function translateCore(core: string, c: Compiled, depth = 0): string | null {
     // Вставки тоже могут быть русскими словами («лидов», «мин»): их переводим отдельно.
     return forms.replace(/\$(\d)/g, (_, i: string) => {
       const part = m[Number(i)] ?? "";
-      return translateCore(part.trim(), c, depth + 1) ?? part;
+      const word = part.trim();
+      const done = word && translateCore(word, c, depth + 1);
+      return done ? part.replace(word, () => done) : part;
     });
+  }
+  // Продолжение подписи («· обн. 3»): переводим то, что после точки.
+  if (core.startsWith("· ")) {
+    const rest = translateCore(core.slice(2).trim(), c, depth + 1);
+    return rest === null ? null : `· ${rest}`;
   }
   // Составные подписи («1 запись · 15:16»): переводим каждый кусок.
   if (core.includes(" · ")) {
-    const parts = core.split(" · ").map((p) => ({ p, out: translateCore(p.trim(), c, depth + 1) }));
+    // Кусок бывает записан в словаре вместе с точкой: «· последняя проверка ${v}».
+    const piece = (p: string) => translateCore(p, c, depth + 1) ?? translateCore(`· ${p}`, c, depth + 1)?.replace(/^·\s*/, "") ?? null;
+    const parts = core.split(" · ").map((p) => ({ p, out: piece(p.trim()) }));
     if (parts.some((x) => x.out !== null)) return parts.map((x) => x.out ?? x.p).join(" · ");
   }
   return null;

@@ -6,6 +6,7 @@ import type { CrmRecord } from "../../api/types";
 import { STALE_DAYS, todayGroups } from "../../lib/board";
 import { can, ENTITIES } from "../../lib/crm";
 import { integer, plural } from "../../lib/format";
+import { intlTag } from "../../lib/i18n";
 import { matchesSection } from "../../lib/leads";
 import { useNewSince } from "../../state/hooks";
 import { isSenior } from "../../lib/positions";
@@ -15,8 +16,8 @@ import { useLookup, useWsQuery } from "./useCrm";
 import { BackupReminder } from "../BackupReminder";
 import { StartChecklist } from "./StartChecklist";
 
-const time = (iso: unknown) => new Date(String(iso)).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-const day = (iso: unknown) => new Date(String(iso)).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+const time = (iso: unknown) => new Date(String(iso)).toLocaleTimeString(intlTag(), { hour: "2-digit", minute: "2-digit" });
+const day = (iso: unknown) => new Date(String(iso)).toLocaleDateString(intlTag(), { day: "numeric", month: "long" });
 
 export function TodayPage() {
   const ws = useStore((s) => s.ws);
@@ -75,7 +76,7 @@ export function TodayPage() {
   return (
     <div className="page scroll">
       <div className="crm-bar">
-        <span className="muted">{new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</span>
+        <span className="muted">{new Date().toLocaleDateString(intlTag(), { weekday: "long", day: "numeric", month: "long" })}</span>
         <Segmented small value={(chosen ? "" : scope) as "mine" | "all"} onChange={(v) => { setPerson(null); setScope(v); }} options={[{ value: "mine", label: "Мои" }, { value: "all", label: "Все" }]} />
         {lead && members.length > 1 && (
           <span className={`today-person${chosen ? " on" : ""}`}>

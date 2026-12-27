@@ -54,7 +54,7 @@
     skipIf(!hasCore, "нет ядра Tauri");
     await openSettings();
     click($$(".settings-nav .nav-item").find((i) => norm(i.textContent).startsWith("Оформление")));
-    await choose("Язык интерфейса", "English");
+    await choose("Язык интерфейса", "English (US)");
     eq((await core("device_prefs")).language, "en", "язык в настройках устройства");
     // Интерфейс собирается заново: рейка и разделы становятся английскими.
     const en = golden("settings").english;

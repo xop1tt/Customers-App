@@ -38,12 +38,14 @@ const swiss = (d: Record<string, string>) => Object.fromEntries(Object.entries(d
 
 type Load = () => Promise<{ default: Record<string, string> }>;
 
-/** Словари грузятся по требованию: в памяти только выбранный язык, его база и английский. */
+/**
+ * Словари грузятся по требованию: в памяти только выбранный язык, его база и английский.
+ * У австрийского немецкого своих слов в интерфейсе нет: отличаются только даты и числа (`Intl`).
+ */
 export const dictionaryFiles: Partial<Record<Language, Load>> = {
   "en-GB": () => import("./en-GB.json"),
   uk: () => import("./uk.json"),
   de: () => import("./de.json"),
-  "de-AT": () => import("./de-AT.json"),
   // В Швейцарии нет «ß», а кавычки — «ёлочки»: словарь получается из немецкого по правилу.
   "de-CH": async () => ({ default: swiss((await import("./de.json")).default) }),
   es: () => import("./es.json"),

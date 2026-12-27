@@ -177,10 +177,7 @@ impl DevicePrefs {
         if !["system", "dark", "light"].contains(&self.theme.as_str()) {
             self.theme = "system".into();
         }
-        self.language = self.language.to_lowercase();
-        if !["system", "ru", "en"].contains(&self.language.as_str()) {
-            self.language = "system".into();
-        }
+        self.language = crate::locale::known(&self.language).unwrap_or("system").into();
         self.ui_scale = if self.ui_scale.is_finite() { self.ui_scale.clamp(0.8, 1.6) } else { 1.0 };
         self.nav_width = self.nav_width.clamp(180.0, 420.0);
         self.inspector_width = self.inspector_width.clamp(280.0, 640.0);
