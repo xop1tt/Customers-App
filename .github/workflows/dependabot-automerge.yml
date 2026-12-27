@@ -1,18 +1,17 @@
 name: Dependabot auto-merge
 
-# Включает автослияние ТОЛЬКО для разрешённых PR от Dependabot. Само слияние GitHub делает уже после того, как
-# пройдут все обязательные проверки ветки main (branch protection / ruleset): этот workflow ничего не сливает сам.
+# Включает автослияние для PR от Dependabot. Само слияние GitHub делает уже после того, как пройдут все обязательные
+# проверки ветки main (branch protection / ruleset): этот workflow ничего не сливает сам. Упала проверка — PR остаётся
+# открытым и ждёт исправления.
 #
-# Политика (проверяется по метаданным каждой обновляемой зависимости, код PR не скачивается и не запускается):
-#   * patch и minor любых зависимостей (npm, Cargo, pip, GitHub Actions, production и dev) — их совместимость
-#     по semver обещана, а сломанную сборку, типы, тесты и E2E ловят обязательные проверки;
-#   * вручную: major (по определению ломают API: jiff 1.0, windows-core), Tauri (версии крейта и @tauri-apps/*
-#     должны совпадать, а Dependabot присылает их разными PR) и база данных/криптография (ошибка там может
-#     незаметно для тестов испортить уже зашифрованные данные пользователей), а также неизвестный тип обновления.
+# Политика (решение Maksim 2026-12-24, ADR-112, как в HR-Assistant): сливаются все обновления Dependabot — patch, minor
+# и major, включая Tauri, базу данных и криптографию; защитой служат обязательные проверки (сборка, типы, тесты, E2E).
+# Автослияние не включается, только если нет данных об обновлении: в PR не один коммит или коммит не от Dependabot.
 # Если после нового коммита PR перестал подходить под политику, ранее включённое автослияние снимается.
 #
 # Безопасность: pull_request_target нужен, чтобы токен мог включить автослияние; код из PR при этом не выполняется
-# (нет checkout, данные PR используются только как значения окружения, а не подставляются в команды).
+# (нет checkout, данные PR используются только как значения окружения, а не подставляются в команды; сообщение
+# коммита Dependabot только читается и разбирается как текст).
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
@@ -38,10 +37,44 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # Данные об обновлении берутся из сообщения коммита Dependabot (блок «updated-dependencies»), без сторонних
+      # действий: с 2026-12-08 настройки Actions разрешают только действия GitHub (actions/*, github/*), и workflow
+      # с dependabot/fetch-metadata не запускался вовсе (startup_failure), автослияние не включалось.
       - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+        name: Read update metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # Только PR из одного коммита самого Dependabot: если в ветку добавили что-то ещё, метаданные первого коммита
+          # не описывают изменения целиком, и автослияние не включается (пустые данные — решение «вручную»).
+          gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq 'if length == 1 and .[0].author.login == "dependabot[bot]" then .[0].commit.message else "" end' > "$RUNNER_TEMP/message.txt"
+          json=$(python3 -c '
+          import json, re, sys
+          deps, cur = [], None
+          block = False
+          for line in open(sys.argv[1], encoding="utf-8"):
+              line = line.rstrip()
+              if line.startswith("updated-dependencies:"):
+                  block = True
+                  continue
+              if not block:
+                  continue
+              m = re.match(r"^(- |  )([a-z-]+): (.*)$", line)
+              if not m:
+                  break
+              if m.group(1) == "- ":
+                  cur = {}
+                  deps.append(cur)
+              key = {"dependency-name": "dependencyName", "update-type": "updateType", "dependency-type": "dependencyType"}.get(m.group(2))
+              if key and cur is not None:
+                  cur[key] = m.group(3).strip().strip("\"\x27")
+          print(json.dumps(deps))
+          ' "$RUNNER_TEMP/message.txt")
+          echo "Зависимости: $json"
+          echo "updated-dependencies-json=$json" >> "$GITHUB_OUTPUT"
 
       - id: policy
         name: Evaluate update policy
@@ -49,15 +82,12 @@ jobs:
           METADATA: ${{ steps.meta.outputs.updated-dependencies-json }}
         run: |
           set -euo pipefail
-          # Эти компоненты обновляются только вручную, при любом типе обновления.
-          hard_deny='^(tauri($|-)|@tauri-apps/|wry$|tao$|rustc$|rust-toolchain$|rusqlite$|libsqlite3-sys$|sha2$|hmac$|pbkdf2$|rand($|_core$)|ring$|([a-z0-9_]+-)?rustls|webpki|openssl|([a-z0-9_]+-)?native-tls|aes($|-)|argon2|chacha20)'
-          verdict=$(printf '%s' "${METADATA:-[]}" | jq -r --arg hard "$hard_deny" '
-            def ok:
-              (.dependencyName | test($hard) | not) and
-              (.updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor");
+          # Нужны данные хотя бы об одной зависимости из коммита самого Dependabot (см. шаг meta), иначе — вручную.
+          verdict=$(printf '%s' "${METADATA:-[]}" | jq -r '
+            def ok: ((.dependencyName // "") != "") and ((.updateType // "") | startswith("version-update:"));
             if length == 0 then "deny:нет данных об обновляемых зависимостях"
             elif all(.[]; ok) then "allow"
-            else "deny:" + ([.[] | select(ok | not) | "\(.dependencyName) (\(.updateType))"] | join(", ")) end')
+            else "deny:" + ([.[] | select(ok | not) | "\(.dependencyName // "?") (\(.updateType // "?"))"] | join(", ")) end')
           echo "Решение: $verdict"
           case "$verdict" in
             allow) echo "allowed=true" >> "${GITHUB_OUTPUT:-/dev/null}" ;;

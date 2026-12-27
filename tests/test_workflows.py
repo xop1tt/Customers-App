@@ -43,10 +43,9 @@ def test_no_data_files_tracked():
         assert pattern in gi
 
 
-def test_automerge_only_for_dependabot_patch_minor_without_checkout():
+def test_automerge_only_for_dependabot_without_checkout():
     text = (WF / "dependabot-automerge.yml").read_text(encoding="utf-8")
-    assert "dependabot[bot]" in text and "semver-patch" in text and "semver-minor" in text
-    assert "semver-major" not in text and "actions/checkout" not in text
+    assert "dependabot[bot]" in text and "actions/checkout" not in text
 
 
 def test_elevated_permissions_only_in_expected_jobs():
@@ -145,39 +144,83 @@ def dep(name, kind, dev=False, eco=None):
 @pytest.mark.parametrize(
     "deps,eco,allowed",
     [
+        # Решение Maksim 2026-12-24 (ADR-112): сливается всё, что прислал Dependabot, после обязательных проверок.
         ([dep("zod", "patch")], "npm_and_yarn", True),
-        ([dep("serde", "patch", eco="cargo")], "cargo", True),
-        ([dep("vitest", "minor", dev=True)], "npm_and_yarn", True),
-        ([dep("actions/cache", "minor")], "github_actions", True),
-        ([dep("actions/cache", "patch")], "github_actions", True),
-        ([dep("react", "minor")], "npm_and_yarn", True),             # minor любых зависимостей — после зелёных проверок
-        ([dep("serde", "minor", eco="cargo")], "cargo", True),
-        ([dep("pytest", "minor", dev=True)], "pip", True),
-        ([dep("typescript", "minor", dev=True)], "npm_and_yarn", True),
-        ([dep("vite", "minor", dev=True)], "npm_and_yarn", True),
-        ([dep("tauri", "minor", eco="cargo")], "cargo", False),
-        ([dep("rusqlite", "minor", eco="cargo")], "cargo", False),
-        ([dep("tokio-rustls", "minor", eco="cargo")], "cargo", False),   # TLS — вручную
-        ([dep("rustls", "patch", eco="cargo")], "cargo", False),
-        ([dep("hyper-rustls", "minor", eco="cargo")], "cargo", False),   # любой *-rustls
-        ([dep("rustls-pki-types", "patch", eco="cargo")], "cargo", False),
-        ([dep("actions/checkout", "major")], "github_actions", False),  # major — всегда вручную
-        ([dep("serde", "major", eco="cargo")], "cargo", False),
-        ([dep("tauri", "patch", eco="cargo")], "cargo", False),     # Tauri никогда автоматически
-        ([dep("tauri-plugin-dialog", "patch", eco="cargo")], "cargo", False),
-        ([dep("@tauri-apps/api", "patch")], "npm_and_yarn", False),
-        ([dep("@tauri-apps/cli", "minor", dev=True)], "npm_and_yarn", False),
-        ([dep("rusqlite", "patch", eco="cargo")], "cargo", False),   # база и криптография — вручную
-        ([dep("sha2", "patch", eco="cargo")], "cargo", False),
-        ([dep("foo", "major")], "npm_and_yarn", False),
-        ([{"dependencyName": "foo", "updateType": "version-update:semver-unknown", "dependencyType": "direct:production"}], "npm_and_yarn", False),
-        ([dep("a", "patch"), dep("tauri", "patch", eco="cargo")], "cargo", False),  # одна запрещённая зависимость запрещает всю группу
-        ([dep("a", "patch"), dep("b", "patch")], "npm_and_yarn", True),
+        ([dep("react", "minor")], "npm_and_yarn", True),
+        ([dep("serde", "major", eco="cargo")], "cargo", True),
+        ([dep("actions/checkout", "major")], "github_actions", True),
+        ([dep("tauri", "patch", eco="cargo")], "cargo", True),
+        ([dep("@tauri-apps/api", "minor")], "npm_and_yarn", True),
+        ([dep("rusqlite", "minor", eco="cargo")], "cargo", True),
+        ([dep("rustls", "patch", eco="cargo")], "cargo", True),
+        ([dep("a", "patch"), dep("tauri", "major", eco="cargo")], "cargo", True),
+        # Без данных об обновлении (не один коммит, чужой коммит, испорченный блок) — только вручную.
         ([], "npm_and_yarn", False),
+        ([{"dependencyName": "", "updateType": "version-update:semver-patch"}], "npm_and_yarn", False),
+        ([{"dependencyName": "foo"}], "npm_and_yarn", False),
+        ([dep("a", "patch"), {"dependencyName": "b", "updateType": "что-то другое"}], "npm_and_yarn", False),
     ],
 )
 def test_automerge_policy(deps, eco, allowed):
     assert _decide(deps, eco) is allowed
+
+
+DEPENDABOT_MESSAGE = """deps(npm-dev): bump the npm-dev group
+
+| Package | From | To |
+| --- | --- | --- |
+
+---
+updated-dependencies:
+- dependency-name: vitest
+  dependency-version: 4.2.1
+  dependency-type: direct:development
+  update-type: version-update:semver-patch
+  dependency-group: npm-dev
+- dependency-name: "@types/react"
+  dependency-version: 19.3.0
+  dependency-type: direct:development
+  update-type: version-update:semver-minor
+  dependency-group: npm-dev
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>
+"""
+
+
+def _read_metadata(message, tmp_path):
+    if not shutil.which("bash"):
+        pytest.skip("нужен bash")
+    wf = load("dependabot-automerge.yml")
+    step = next(s for s in wf["jobs"]["automerge"]["steps"] if s.get("id") == "meta")
+    (tmp_path / "message.txt").write_text(message, encoding="utf-8")
+    out = tmp_path / "out"
+    # Сеть в тесте не нужна: сообщение коммита уже лежит в файле, вызов gh заменён на пустую команду.
+    script = re.sub(r'gh api "repos/\$REPO/pulls/\$PR_NUMBER/commits" --jq .* > "\$RUNNER_TEMP/message.txt"', "true", step["run"])
+    assert script != step["run"], "шаг читает сообщение коммита через gh api"
+    # Ветка из нескольких коммитов или чужой коммит — метаданных нет, автослияние не включается.
+    assert 'length == 1 and .[0].author.login == "dependabot[bot]"' in step["run"]
+    subprocess.run(["bash", "-c", script], env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+    line = [l for l in out.read_text(encoding="utf-8").splitlines() if l.startswith("updated-dependencies-json=")][-1]
+    return json.loads(line.split("=", 1)[1])
+
+
+def test_automerge_reads_metadata_from_dependabot_commit(tmp_path):
+    deps = _read_metadata(DEPENDABOT_MESSAGE, tmp_path)
+    assert deps == [
+        {"dependencyName": "vitest", "dependencyType": "direct:development", "updateType": "version-update:semver-patch"},
+        {"dependencyName": "@types/react", "dependencyType": "direct:development", "updateType": "version-update:semver-minor"},
+    ]
+    assert _decide(deps) is True
+    assert _read_metadata("обычный коммит без метаданных", tmp_path) == []
+    assert _decide([]) is False, "без метаданных автослияние не включается"
+
+
+def test_workflows_use_only_github_actions():
+    # Настройки Actions разрешают только действия GitHub: стороннее действие не даёт workflow даже запуститься.
+    for f in WF.glob("*.yml"):
+        for owner in re.findall(r"uses:\s*([^/\s]+)/", f.read_text(encoding="utf-8")):
+            assert owner in {"actions", "github"}, f"{f.name}: {owner}"
 
 
 def test_automerge_workflow_guards():
