@@ -113,9 +113,7 @@ async fn open(url: &str) -> Result<tokio_tungstenite::WebSocketStream<Box<dyn Io
         .map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
     let stream: Box<dyn Io> = if tls {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+        let config = crate::util::tls_client_config();
         let name = rustls_pki_types::ServerName::try_from(host.clone()).map_err(|e| e.to_string())?;
         let s = tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|e| e.to_string())?;
         Box::new(s)
