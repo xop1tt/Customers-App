@@ -55,7 +55,7 @@ PHONE = re.compile(
     r")|(?P<hex>\bh?[0-9a-fA-F]{16,}\b)"
     r"|(?:\+[^\S\r\n]?)?\(?\d(?:(?:[^\S\r\n]|[().\-\u2010-\u2015\u2212]){0,4}\d){6,}"
 )
-LOCAL_PHONE = re.compile(r"(?:^|\D)\d{3}[-\u2010-\u2015]\d\d[-\u2010-\u2015]\d\d(?:\D|$)")
+LOCAL_PHONE = re.compile(r"(?:^|\D)\d{3}[-\u2010-\u2015\s]\d\d[-\u2010-\u2015\s]\d\d(?:\D|$)")
 
 
 def looks_like_phone(s: str) -> bool:

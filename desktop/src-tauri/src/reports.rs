@@ -248,7 +248,7 @@ fn redact_phones(text: &str) -> String {
 /// Телефон ли это: `s` — цифры с разделителями, не меньше семи цифр.
 fn looks_like_phone(s: &str) -> bool {
     use once_cell::sync::Lazy;
-    static LOCAL: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"(?:^|\D)\d{3}[-\x{2010}-\x{2015}]\d\d[-\x{2010}-\x{2015}]\d\d(?:\D|$)").unwrap());
+    static LOCAL: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"(?:^|\D)\d{3}[-\x{2010}-\x{2015}\s]\d\d[-\x{2010}-\x{2015}\s]\d\d(?:\D|$)").unwrap());
     if s.starts_with('+') {
         return true;
     }
