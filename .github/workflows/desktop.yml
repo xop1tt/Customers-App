@@ -3,8 +3,9 @@ name: Desktop
 # Одно приложение для macOS и Windows (Tauri 2: Rust + React + TypeScript), папка desktop/.
 # Проверяется только то, что изменилось (задача changes):
 #   * интерфейс (типы, тесты, release-check, сборка) — при любом изменении в desktop/, кроме документации;
-#   * Rust-ядро на трёх системах и рабочая сборка macOS (универсальная) и Windows x64 — только когда менялось ядро
-#     (desktop/src-tauri, миграции) или этот файл. Правка одного интерфейса ядро не меняет, его не пересобираем.
+#   * Rust-ядро на трёх системах и рабочая сборка Windows x64 — только когда менялось ядро (desktop/src-tauri,
+#     миграции) или этот файл. Правка одного интерфейса ядро не меняет, его не пересобираем. Сборку macOS делает
+#     только release.yml (ADR-114).
 # Все задачи идут параллельно, чтобы PR ждал не дольше самой медленной. Секреты в этом файле не используются.
 on:
   push:
@@ -176,14 +177,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS universal
-            os: macos-15
-            args: --bundles app --target universal-apple-darwin
-            targets: aarch64-apple-darwin x86_64-apple-darwin
+          # Сборка macOS в PR убрана (решение Maksim 2026-12-27, ADR-114): раннеры macOS часто не достаются за отведённое
+          # время. Пакет для macOS по-прежнему собирает release.yml, а код ядра на macOS проверяют тесты выше (macos-15).
           - name: Windows x64
             os: windows-latest
             args: --no-bundle
-            targets: ""
     defaults:
       run:
         working-directory: desktop
@@ -196,10 +194,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - name: Rust targets
-        if: matrix.targets != ''
-        shell: bash
-        run: rustup target add ${{ matrix.targets }}
       - run: npm ci --no-audit --no-fund
       - name: Cache Cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -215,16 +209,6 @@ jobs:
 
       - name: Build
         run: npx tauri build ${{ matrix.args }}
-
-      - name: Check the macOS bundle
-        if: runner.os == 'macOS'
-        run: |
-          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Customers.app"
-          test -x "$APP/Contents/MacOS/customers"
-          lipo -archs "$APP/Contents/MacOS/customers" | tee /dev/stderr | grep -q arm64
-          lipo -archs "$APP/Contents/MacOS/customers" | grep -q x86_64
-          plutil -extract CFBundleURLTypes xml1 -o - "$APP/Contents/Info.plist" | grep -q leadgenerator
-          plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist" | grep -qx local.leadgenerator.app
 
       - name: Check the Windows binary
         if: runner.os == 'Windows'

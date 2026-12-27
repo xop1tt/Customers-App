@@ -270,13 +270,15 @@ def test_gate_fails_unless_every_job_succeeded_or_was_skipped():
     assert gate("success failure") == 1 and gate("success cancelled") == 1 and gate("success") == 0
 
 
-def test_ci_checks_cover_lint_lock_tests_and_both_desktop_builds():
+def test_ci_checks_cover_lint_lock_tests_and_desktop_build():
     desktop = load("desktop.yml")
     steps = " ".join(s.get("run", "") for j in desktop["jobs"].values() for s in j.get("steps", []))
     for needed in ("cargo fmt", "cargo clippy", "cargo metadata", "--locked", "npm ci", "npm run typecheck", "npm test", "cargo test", "npx tauri build"):
         assert needed in steps, needed
     names = [m["name"] for m in desktop["jobs"]["build"]["strategy"]["matrix"]["include"]]
-    assert names == ["macOS universal", "Windows x64"]
+    assert names == ["Windows x64"], "сборка macOS в PR убрана (ADR-114), её делает только release.yml"
+    # Код ядра под macOS всё равно компилируется и тестируется в каждом PR, меняющем ядро.
+    assert desktop["jobs"]["rust"]["strategy"]["matrix"]["os"] == ["ubuntu-24.04", "macos-15", "windows-latest"]
 
 
 def test_ci_checks_rust_dependencies_with_cargo_deny():

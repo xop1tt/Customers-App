@@ -15,7 +15,7 @@
 | Frontend | компоненты и состояние | Vitest + Testing Library | `npm test` |
 | UI | раскладка при размерах окна и масштабах | `scripts/screenshots.cjs` на демо-интерфейсе (сравнение снимков — позже) | `npm run shots` |
 | E2E | сценарии на настоящем ядре и стенде Supabase | `src-tauri/tests/stack.rs` (Scenario Runner удалён вместе с Beta, ADR-034) | CI `cloud.yml` |
-| Build | сборка для macOS universal и Windows x64, проверка пакета и установщика | `desktop.yml`, `release.yml` | CI |
+| Build | сборка Windows x64 в PR (`desktop.yml`); macOS universal и Windows с установщиком — в релизе (`release.yml`, ADR-114) | `desktop.yml`, `release.yml` | CI |
 | Security | идентичность приложения, release-check, RLS-тесты стенда, CodeQL, dependency review | `identity::`, `tests/test_release_check.py`, `supabase/tests`, `codeql.yml` | `npm run test:core`, `npm run release:check`, CI |
 | Regression | весь набор выше на каждом PR | `Desktop gate`, `Cloud gate`, `test`, `review`, `Analyze` | CI |
 
