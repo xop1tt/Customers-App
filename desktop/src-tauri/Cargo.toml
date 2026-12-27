@@ -49,6 +49,8 @@ rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl",
 jiff = "1"
 sha2 = "0.11"
 base64 = "0.23"
+# Проверка подписи обновлений (Ed25519). Та же версия уже собирается вместе с rustls.
+ring = "0.17"
 hex = "0.4"
 rand = "0.10"
 regex = "1"

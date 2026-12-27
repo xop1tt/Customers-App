@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Ключ подписи обновлений Customers</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #1c1c1e; background: #fff; }
+  button { font: inherit; padding: 8px 14px; cursor: pointer; }
+  code { word-break: break-all; }
+  [hidden] { display: none; }
+</style>
+<h1>Ключ подписи обновлений</h1>
+<p>Страница работает без интернета и никуда ничего не отправляет. Ключ существует только в этой вкладке: закроете её, и он исчезнет.</p>
+<button id="make">Создать ключ</button>
+<div id="result" hidden>
+  <h2>1. Закрытый ключ</h2>
+  <p>Скопируйте и вставьте в секрет <b>UPDATE_SIGNING_KEY</b> окружения <b>production</b> на GitHub. Копию сохраните в менеджере паролей. Никому не отправляйте, в том числе в чат.</p>
+  <button data-copy="secret">Скопировать закрытый ключ</button>
+  <h2>2. Открытый ключ</h2>
+  <p>Его можно показывать всем. Пришлите в чат:</p>
+  <p><code id="public"></code></p>
+  <button data-copy="public">Скопировать открытый ключ</button>
+</div>
+<p id="status" role="status"></p>
+<script>
+  const el = (id) => document.getElementById(id);
+  const b64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+  const keys = {};
+  el("make").addEventListener("click", async () => {
+    try {
+      const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+      keys.secret = b64(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+      keys.public = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
+      el("public").textContent = keys.public;
+      el("result").hidden = false;
+      el("make").hidden = true;
+      el("status").textContent = "Ключ создан.";
+    } catch {
+      el("status").textContent = "Этот браузер не умеет создавать такие ключи. Откройте страницу в свежем Chrome или Edge.";
+    }
+  });
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(keys[button.dataset.copy]);
+      el("status").textContent = button.dataset.copy === "secret" ? "Закрытый ключ скопирован." : "Открытый ключ скопирован.";
+    });
+  }
+</script>
+</html>

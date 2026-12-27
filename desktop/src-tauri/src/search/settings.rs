@@ -213,6 +213,10 @@ impl SearchSettings {
         s.osm.regions.clear();
         s.telegram.channels.clear();
         s.telegram.keywords.clear();
+        // Правила Telegram и VK ограничивают сбор чужих сообщений: эти источники человек включает сам,
+        // прочитав предупреждение (ADR-119). У тех, кто уже ими пользуется, ничего не меняется.
+        s.telegram.enabled = false;
+        s.vk.enabled = false;
         s
     }
 
@@ -396,6 +400,10 @@ mod tests {
         let s = SearchSettings::stored(None);
         assert!(s.osm.regions.is_empty() && s.telegram.channels.is_empty() && s.telegram.keywords.is_empty());
         assert!(!SearchSettings::stored(Some("{}")).osm.regions.is_empty());
+        assert!(!s.telegram.enabled && !s.vk.enabled, "Telegram и VK включает сам человек (ADR-119)");
+        assert!(s.rss.enabled && s.osm.enabled);
+        // Сохранённые прежде настройки, где отметки ещё не было, остаются включёнными.
+        assert!(SearchSettings::stored(Some(r#"{"telegram":{"channels":["alpha"]}}"#)).telegram.enabled);
     }
 
     #[test]

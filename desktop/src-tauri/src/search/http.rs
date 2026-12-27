@@ -9,7 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-pub const USER_AGENT: &str = "Customers/1.1 (personal non-commercial research)";
+/// Честно называем программу и даём адрес проекта, чтобы владелец сайта мог с нами связаться.
+pub const USER_AGENT: &str = concat!("Customers/", env!("CARGO_PKG_VERSION"), " (+https://github.com/xop1tt/Customers-App)");
+/// Больше этого источник не читаем: огромный ответ чужого сервера не должен занять всю память.
+pub const MAX_SOURCE_BYTES: usize = 64 * 1024 * 1024;
+/// Общий предел любого ответа (установщик обновления в него помещается с запасом).
+pub const MAX_RESPONSE_BYTES: usize = 512 * 1024 * 1024;
 const RETRY_STATUSES: [u16; 5] = [429, 500, 502, 503, 504];
 
 #[derive(Debug, Clone)]
@@ -82,6 +87,19 @@ impl HttpResponse {
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, SearchError>;
+
+    /// То же, но ответ длиннее `max_bytes` — ошибка. Настоящий транспорт обрывает загрузку, не дочитывая.
+    async fn send_limited(&self, request: HttpRequest, max_bytes: usize) -> Result<HttpResponse, SearchError> {
+        let resp = self.send(request).await?;
+        if resp.data.len() > max_bytes {
+            return Err(too_large(max_bytes));
+        }
+        Ok(resp)
+    }
+}
+
+fn too_large(max_bytes: usize) -> SearchError {
+    SearchError::http(format!("ответ больше {} МБ, загрузка остановлена", max_bytes / (1024 * 1024)), None, false)
 }
 
 /// Реальный транспорт. Перенаправления на локальные адреса запрещены.
@@ -114,6 +132,10 @@ impl Default for ReqwestTransport {
 #[async_trait]
 impl HttpTransport for ReqwestTransport {
     async fn send(&self, req: HttpRequest) -> Result<HttpResponse, SearchError> {
+        self.send_limited(req, MAX_RESPONSE_BYTES).await
+    }
+
+    async fn send_limited(&self, req: HttpRequest, max_bytes: usize) -> Result<HttpResponse, SearchError> {
         let method = reqwest::Method::from_bytes(req.method.as_bytes()).unwrap_or(reqwest::Method::GET);
         let mut b = self.client.request(method, &req.url);
         if req.timeout > 0.0 {
@@ -125,7 +147,7 @@ impl HttpTransport for ReqwestTransport {
         if let Some(body) = req.body {
             b = b.body(body);
         }
-        let resp = b.send().await.map_err(|e| {
+        let mut resp = b.send().await.map_err(|e| {
             let transient = !e.is_builder() && !e.is_redirect();
             let msg = if e.is_timeout() { "время ожидания вышло".to_string() } else { e.without_url().to_string() };
             SearchError::http(msg, None, transient)
@@ -138,7 +160,17 @@ impl HttpTransport for ReqwestTransport {
                 headers.insert(k.as_str().to_lowercase(), v.to_string());
             }
         }
-        let data = resp.bytes().await.map_err(|e| SearchError::http(e.without_url().to_string(), None, true))?.to_vec();
+        if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_large(max_bytes));
+        }
+        // Сжатый ответ может распаковаться во много раз больше заявленного, поэтому считаем уже полученное.
+        let mut data = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| SearchError::http(e.without_url().to_string(), None, true))? {
+            if data.len() + chunk.len() > max_bytes {
+                return Err(too_large(max_bytes));
+            }
+            data.extend_from_slice(&chunk);
+        }
         Ok(HttpResponse { status, data, headers, url: Some(url) })
     }
 }
@@ -248,7 +280,7 @@ impl SourceHttp {
                 st.0 += 1;
             }
             let outcome = tokio::select! {
-                r = self.transport.send(request.clone()) => r,
+                r = self.transport.send_limited(request.clone(), MAX_SOURCE_BYTES) => r,
                 _ = self.cancel.cancelled() => return Err(SearchError::Cancelled),
             };
             match outcome {
@@ -408,6 +440,43 @@ mod tests {
         let h = SourceHttp::new("ra", t, HttpSettings { min_interval: 0.0, ..Default::default() }, sleeper, CancellationToken::new());
         h.get("https://example.com/", &[]).await.unwrap();
         assert!(slept.lock().unwrap().contains(&7.0));
+    }
+
+    /// Сервер на один ответ: `head` и тело из `len` байт.
+    fn one_shot_server(head: String, len: usize) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.read(&mut [0u8; 4096]);
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&vec![b'x'; len]);
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn oversized_answers_are_refused() {
+        let t = ReqwestTransport::new();
+        let req = |url: String| HttpRequest { method: "GET".into(), url, timeout: 10.0, ..Default::default() };
+        // Размер заявлен заранее.
+        let declared = one_shot_server("HTTP/1.1 200 OK\r\nContent-Length: 5000\r\nConnection: close\r\n\r\n".into(), 5000);
+        assert!(t.send_limited(req(declared), 1000).await.unwrap_err().message().contains("ответ больше"));
+        // Размер не заявлен: считаем полученное.
+        let silent = one_shot_server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".into(), 5000);
+        assert!(t.send_limited(req(silent), 1000).await.unwrap_err().message().contains("ответ больше"));
+        let fine = one_shot_server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".into(), 900);
+        assert_eq!(t.send_limited(req(fine), 1000).await.unwrap().data.len(), 900);
+    }
+
+    #[tokio::test]
+    async fn sources_name_the_program_honestly() {
+        let t = FakeTransport::new(vec![ok("a")]);
+        http_for(t.clone()).get("https://example.com/", &[]).await.unwrap();
+        let sent = t.requests.lock().unwrap()[0].clone();
+        let agent = &sent.headers.iter().find(|h| h.0 == "User-Agent").unwrap().1;
+        assert!(agent.starts_with("Customers/") && agent.contains("github.com/xop1tt/Customers-App"), "{agent}");
     }
 
     #[test]

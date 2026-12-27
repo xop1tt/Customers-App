@@ -141,10 +141,12 @@ export function LeadsPage() {
   if (!sec) return null;
 
   const head = (key: SortKey, title: string, cls: string) => (
-    <button type="button" className={`th ${cls}${sortKey === key ? " sorted" : ""}`} onClick={() => sortBy(key)} aria-sort={sortKey === key ? (desc ? "descending" : "ascending") : "none"}>
-      {title}
-      {sortKey === key && <Icon name={desc ? "arrowDown" : "arrowUp"} size={11} />}
-    </button>
+    <span role="columnheader" className={`th-cell ${cls}`} aria-sort={sortKey === key ? (desc ? "descending" : "ascending") : "none"}>
+      <button type="button" className={`th${sortKey === key ? " sorted" : ""}`} onClick={() => sortBy(key)}>
+        {title}
+        {sortKey === key && <Icon name={desc ? "arrowDown" : "arrowUp"} size={11} />}
+      </button>
+    </span>
   );
 
   const empty = (() => {
@@ -163,22 +165,22 @@ export function LeadsPage() {
   return (
     <div className="page leads" onKeyDown={onKey}>
       <FilterBar filter={filter} sources={sources} regions={regions} />
-      <div className="table-wrap" tabIndex={0} role="grid" aria-label="Список лидов" aria-rowcount={rows.length}>
-        <div className="thead" role="row">
-          <span className="th th-star" />
+      <div className="table-wrap" tabIndex={0} role={rows.length ? "grid" : "region"} aria-label="Список лидов" aria-rowcount={rows.length ? rows.length + 1 : undefined}>
+        {rows.length > 0 && <div className="thead" role="row" aria-rowindex={1}>
+          <span className="th th-star" role="columnheader"><span className="sr-only">Избранное</span></span>
           {head("title", "Название", "th-title")}
           {head("kind", "Тип", "th-kind")}
           {head("source", "Источник", "th-source")}
           {head("score", "Оценка", "th-score")}
           {head("discovered", "Найден", "th-found")}
-        </div>
+        </div>}
         <div ref={scroller} className="tbody" onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
           {rows.length === 0 ? (
             empty
           ) : (
             <div className="rows" style={{ height: rows.length * rowH }}>
               {rows.slice(first, last).map((l, i) => (
-                <LeadRow key={l.id} lead={l} y={(first + i) * rowH} h={rowH} selected={selected.has(l.id)} onPick={choose} onMenu={menuFor} />
+                <LeadRow key={l.id} index={first + i + 2} lead={l} y={(first + i) * rowH} h={rowH} selected={selected.has(l.id)} onPick={choose} onMenu={menuFor} />
               ))}
             </div>
           )}
@@ -196,7 +198,7 @@ export function LeadsPage() {
   );
 }
 
-function LeadRow({ lead, y, h, selected, onPick, onMenu }: { lead: Lead; y: number; h: number; selected: boolean; onPick: (l: Lead, e: React.MouseEvent) => void; onMenu: (l: Lead, e: React.MouseEvent) => void }) {
+function LeadRow({ index, lead, y, h, selected, onPick, onMenu }: { index: number; lead: Lead; y: number; h: number; selected: boolean; onPick: (l: Lead, e: React.MouseEvent) => void; onMenu: (l: Lead, e: React.MouseEvent) => void }) {
   const d = lead.data;
   const sub = subtitle(lead);
   const fresh = !lead.seen && !lead.archived && !lead.excluded;
@@ -205,26 +207,27 @@ function LeadRow({ lead, y, h, selected, onPick, onMenu }: { lead: Lead; y: numb
       className={`tr${selected ? " sel" : ""}${fresh ? " fresh" : ""}`}
       style={{ top: y, height: h }}
       role="row"
+      aria-rowindex={index}
       aria-selected={selected}
       onClick={(e) => onPick(lead, e)}
       onContextMenu={(e) => onMenu(lead, e)}
     >
-      <span className="td td-star">
+      <span role="gridcell" className="td td-star">
         <button type="button" className={`star${lead.favorite ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); void setFavorite([lead.id], !lead.favorite); }} aria-label={lead.favorite ? "Убрать из избранного" : "В избранное"} data-tip={lead.favorite ? "Убрать из избранного" : "В избранное"}>
           <Icon name="star" size={15} fill={lead.favorite} />
         </button>
       </span>
-      <span className="td td-title">
+      <span role="gridcell" className="td td-title">
         <span className="row lead-title-line">
-          {fresh && <span className="new-dot" aria-label="Новый" />}
+          {fresh && <span className="new-dot" role="img" aria-label="Новый" />}
           <span className="ellipsis lead-title">{d.title}</span>
         </span>
         {h > 40 && sub && <span className="ellipsis lead-sub muted">{sub}</span>}
       </span>
-      <span className="td td-kind"><Tag tone={d.kind === "order" ? "blue" : "gray"}>{KIND_TITLE[d.kind]}</Tag></span>
-      <span className="td td-source ellipsis muted">{sourceTitle(d.source)}</span>
-      <span className="td td-score"><Score value={d.score} /></span>
-      <span className="td td-found muted num">{shortRelative(lead.discoveredAt)}</span>
+      <span role="gridcell" className="td td-kind"><Tag tone={d.kind === "order" ? "blue" : "gray"}>{KIND_TITLE[d.kind]}</Tag></span>
+      <span role="gridcell" className="td td-source ellipsis muted">{sourceTitle(d.source)}</span>
+      <span role="gridcell" className="td td-score"><Score value={d.score} /></span>
+      <span role="gridcell" className="td td-found muted num">{shortRelative(lead.discoveredAt)}</span>
     </div>
   );
 }

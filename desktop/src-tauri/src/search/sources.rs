@@ -694,8 +694,6 @@ const BOOKING_MARKERS: [&str; 12] = [
 static YEAR_RX: Lazy<Regex> =
     Lazy::new(|| RegexBuilder::new(r"(?:©|&copy;|copyright)\s*(?:\d{4}\s*[-–—]\s*)?(20\d{2}|19\d{2})").case_insensitive(true).build().unwrap());
 static VIEWPORT_RX: Lazy<Regex> = Lazy::new(|| RegexBuilder::new(r#"<meta\b[^>]*\bname\s*=\s*["']?viewport\b"#).case_insensitive(true).build().unwrap());
-static PRIVATE_RX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(127|10|192\.168|169\.254|0)\.").unwrap());
-static PRIVATE172_RX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^172\.(1[6-9]|2\d|3[01])\.").unwrap());
 
 pub fn normalize_site_url(raw: &str) -> String {
     let s = raw.trim();
@@ -708,16 +706,43 @@ pub fn normalize_site_url(raw: &str) -> String {
 }
 
 /// Только http(s) и не локальные адреса.
+/// Адрес в интернете, а не на этом компьютере или в локальной сети. `Url` сам приводит к обычному виду
+/// запись вроде `http://2130706433/` или `http://0x7f.1/`, поэтому проверяется уже разобранный адрес.
 pub fn is_public_http_url(s: &str) -> bool {
     let Ok(u) = url::Url::parse(s) else { return false };
     if !["http", "https"].contains(&u.scheme()) {
         return false;
     }
-    let Some(host) = u.host_str().map(str::to_lowercase) else { return false };
-    if host.is_empty() || !host.contains('.') {
-        return false;
+    match u.host() {
+        Some(url::Host::Ipv4(ip)) => is_public_v4(ip),
+        Some(url::Host::Ipv6(ip)) => is_public_v6(ip),
+        Some(url::Host::Domain(d)) => {
+            let host = d.trim_end_matches('.').to_lowercase();
+            let local = [".localhost", ".local", ".internal", ".lan", ".home.arpa"];
+            host.contains('.') && !local.iter().any(|end| host.ends_with(end))
+        }
+        None => false,
     }
-    !(host == "localhost" || host.ends_with(".local") || PRIVATE_RX.is_match(&host) || PRIVATE172_RX.is_match(&host))
+}
+
+fn is_public_v4(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    let special = a == 0
+        || a >= 224 // групповые и зарезервированные
+        || (a == 100 && (64..128).contains(&b)) // сеть провайдера за NAT
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 198 && (b == 18 || b == 19));
+    !(special || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_documentation())
+}
+
+fn is_public_v6(ip: std::net::Ipv6Addr) -> bool {
+    let s = ip.segments();
+    let v4 = |hi: u16, lo: u16| std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
+    match s {
+        [0, 0, 0, 0, 0, 0xffff, hi, lo] | [0x64, 0xff9b, 0, 0, 0, 0, hi, lo] | [0x2002, hi, lo, ..] => is_public_v4(v4(hi, lo)),
+        // Обычные адреса интернета — только 2000::/3, кроме документации.
+        _ => s[0] & 0xe000 == 0x2000 && !(s[0] == 0x2001 && s[1] == 0xdb8),
+    }
 }
 
 /// Один запрос к главной странице. Возвращает только проверенные факты.
@@ -1050,6 +1075,30 @@ mod tests {
             assert!(!is_public_http_url(bad), "{bad}");
         }
         assert!(is_public_http_url("http://172.32.0.1/"));
+        for bad in [
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[::ffff:192.168.1.1]/",
+            "http://[64:ff9b::10.0.0.1]/",
+            "http://[2002:7f00:1::]/",
+            "http://[fd00::1]/",
+            "http://[fe80::1]/",
+            "http://2130706433/",
+            "http://0x7f.1/",
+            "http://100.64.0.1/",
+            "http://0.0.0.0/",
+            "http://224.0.0.1/",
+            "http://localhost./",
+            "http://app.localhost/",
+            "http://router.lan/",
+            "http://metadata.google.internal/",
+        ] {
+            assert!(!is_public_http_url(bad), "{bad}");
+        }
+        for good in ["http://8.8.8.8/", "http://[2a00:1450:4010:c05::64]/", "http://[::ffff:8.8.8.8]/", "https://10.example.com/", "https://пример.рф/"]
+        {
+            assert!(is_public_http_url(good), "{good}");
+        }
         assert_eq!(normalize_site_url(" salon.am "), "http://salon.am");
     }
 

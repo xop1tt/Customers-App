@@ -11,14 +11,18 @@ import { Welcome } from "./Welcome";
 afterEach(cleanup);
 
 /** Нарушения axe на странице: «правило: элемент — подсказка». */
-async function violations(): Promise<string[]> {
+async function violations(tags?: string[]): Promise<string[]> {
   const res = await axe.run(document.body, {
+    ...(tags && { runOnly: tags }),
     rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
     resultTypes: ["violations"],
   });
   const out = res.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} — ${n.failureSummary?.split("\n").slice(1).join(" ").trim()}`));
   return out;
 }
+
+/** Только критерии WCAG 2.2 уровней A и AA, без советов axe по вёрстке. */
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const go = async (name: string) => {
   fireEvent.click(within(await screen.findByLabelText("Навигация")).getByText(name));
@@ -84,5 +88,42 @@ describe("доступность главных экранов", () => {
       await screen.findByRole("heading", { name: title });
     }
     expect(await violations()).toEqual([]);
+  });
+
+  it("список лидов: таблица, сортировка, открытый фильтр и пустой раздел", async () => {
+    render(<App />);
+    if (document.querySelector(".quick-list")) act(() => toggleQuick());
+    fireEvent.click(await within(await screen.findByRole("navigation", { name: "Модули" })).findByRole("button", { name: /^Поиск/ }));
+    await go("Все лиды");
+    const grid = await screen.findByRole("grid", { name: "Список лидов" });
+    expect(within(grid).getByRole("columnheader", { name: "Оценка" })).toHaveAttribute("aria-sort", "descending");
+    expect(within(grid).getAllByRole("gridcell").length).toBeGreaterThan(5);
+    expect(await violations(WCAG)).toEqual([]);
+
+    const source = screen.getAllByRole("button", { name: "Источник" }).find((b) => b.className.includes("select")) as HTMLElement;
+    expect(source).toHaveAttribute("aria-description", "Все источники");
+    fireEvent.click(source);
+    await screen.findByRole("listbox");
+    expect(await violations(WCAG)).toEqual([]);
+    fireEvent.click(source);
+
+    await go("Архив");
+    await screen.findByRole("region", { name: "Список лидов" });
+    expect(await violations(WCAG)).toEqual([]);
+  });
+
+  it("настройки: у каждого элемента управления есть название", async () => {
+    render(<App />);
+    if (document.querySelector(".quick-list")) act(() => toggleQuick());
+    fireEvent.click(await screen.findByLabelText("Учётная запись"));
+    fireEvent.click(await screen.findByText("Настройки", { selector: ".menu-item" }));
+    const dialog = await screen.findByRole("dialog", { name: "Настройки" });
+    for (const name of ["Уведомления", "Система", "Автопоиск"]) {
+      const page = within(dialog).queryAllByText(name, { selector: ".settings-nav *" })[0];
+      if (!page) throw new Error(`нет страницы «${name}»`);
+      fireEvent.click(page);
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(await violations(WCAG), name).toEqual([]);
+    }
   });
 });

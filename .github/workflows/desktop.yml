@@ -164,6 +164,11 @@ jobs:
           tar -xzf "$RUNNER_TEMP/deny.tgz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/${name}/cargo-deny" --manifest-path src-tauri/Cargo.toml --locked check
 
+      # Тексты лицензий для установщика и SBOM собираются в релизе; неизвестная лицензия должна всплыть здесь, а не там.
+      - name: Third-party notices and SBOM
+        if: runner.os == 'Linux'
+        run: node scripts/licenses.cjs "$RUNNER_TEMP/notices"
+
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 

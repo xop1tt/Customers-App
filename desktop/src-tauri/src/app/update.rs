@@ -224,8 +224,14 @@ impl Core {
             Ok(f) => f,
             Err(e) => return Err(self.update_failed(e.to_string())),
         };
-        let record =
-            StagedRecord { version: update.version.to_string(), path: file.display().to_string(), title: update.title.clone(), notes: update.notes.clone() };
+        let sha256 = updates::sha256_file(&file).map_err(|e| self.update_failed(e.to_string()))?;
+        let record = StagedRecord {
+            version: update.version.to_string(),
+            path: file.display().to_string(),
+            title: update.title.clone(),
+            notes: update.notes.clone(),
+            sha256,
+        };
         let _ = std::fs::write(self.staged_file(), serde_json::to_string(&record).unwrap_or_default());
         self.updates.lock().unwrap().staged = Some(record);
         self.set_phase(Phase::Ready);
@@ -241,6 +247,12 @@ impl Core {
     /// Запускает установку. После успеха интерфейс получает `exit-requested` и закрывает приложение.
     pub fn install_update(self: &Arc<Self>) -> CmdResult<()> {
         let rec = self.updates.lock().unwrap().staged.clone().ok_or("Обновление ещё не скачано.")?;
+        // Файл мог измениться на диске после скачивания: такой не запускаем, а удаляем и предлагаем скачать снова.
+        if let Err(e) = rec.verify_file() {
+            let _ = std::fs::remove_dir_all(self.env.paths.updates());
+            self.updates.lock().unwrap().staged = None;
+            return Err(self.update_failed(e.to_string()));
+        }
         // Описание запоминается до установки: «Что нового» покажется после перезапуска без сети.
         let notes = InstalledNotes { version: rec.version.clone(), title: rec.title.clone(), notes: rec.notes.clone() };
         let _ = std::fs::write(self.installed_notes_file(), notes.encoded());
@@ -627,7 +639,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("Setup.exe");
         std::fs::write(&file, b"x").unwrap();
-        let rec = StagedRecord { version: "9.9.9".into(), path: file.display().to_string(), title: "t".into(), notes: "n".into() };
+        let rec = StagedRecord { version: "9.9.9".into(), path: file.display().to_string(), title: "t".into(), notes: "n".into(), sha256: String::new() };
         std::fs::write(dir.join("staged.json"), serde_json::to_string(&rec).unwrap()).unwrap();
         core.restore_staged();
         assert_eq!(core.update_info().phase, Phase::Ready);
@@ -639,6 +651,23 @@ mod tests {
         core2.restore_staged();
         assert_eq!(core2.update_info().phase, Phase::Idle);
         assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn changed_installer_is_not_launched() {
+        let sum = updates::sha256_hex(b"good");
+        let replies = vec![Ok(HttpResponse::new(200, release("v9.9.9", installer_name(), &sum))), Ok(HttpResponse::new(200, "good"))];
+        let (f, core) = core_with(replies, true);
+        f.env.patch_device(&json!({"backgroundDownload": false}));
+        core.check_updates(true).await.unwrap();
+        assert_eq!(core.prepare_update().await.unwrap().phase, Phase::Ready);
+        let path = core.updates.lock().unwrap().staged.clone().unwrap().path;
+        std::fs::write(&path, b"evil").unwrap();
+        let e = core.install_update().unwrap_err();
+        assert!(e.message.contains("Контрольная сумма"), "{}", e.message);
+        assert!(!PathBuf::from(&path).exists(), "подменённый файл удалён");
+        assert_eq!(core.update_info().staged_version, None);
+        assert!(matches!(core.update_info().phase, Phase::Failed { .. }));
     }
 
     #[tokio::test]
@@ -734,7 +763,8 @@ mod tests {
         // Недавняя неудачная попытка той же версии: не перезапускаемся по кругу.
         {
             let mut st = core.updates.lock().unwrap();
-            st.staged = Some(StagedRecord { version: "9.9.9".into(), path: "/nonexistent".into(), title: "t".into(), notes: "n".into() });
+            st.staged =
+                Some(StagedRecord { version: "9.9.9".into(), path: "/nonexistent".into(), title: "t".into(), notes: "n".into(), sha256: String::new() });
         }
         f.env.patch_device(&json!({"installWhenIdle": true, "launchInstallVersion": "9.9.9", "launchInstallAt": updates::stamp(&crate::time::now())}));
         assert!(!core.idle_install_tick(long, true));
