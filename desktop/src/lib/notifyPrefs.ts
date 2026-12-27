@@ -5,6 +5,8 @@ export interface NotifyPrefs {
   messages: boolean;
   groups: boolean;
   quiet: boolean;
+  /** Когда тихо: своё время или пока Windows держит режим «Не беспокоить» (вручную или по её расписанию). */
+  quietMode: "own" | "windows";
   /** Начало и конец тихих часов, «ЧЧ:ММ». */
   from: string;
   to: string;
@@ -12,7 +14,7 @@ export interface NotifyPrefs {
   muteUntil: number;
 }
 
-export const DEFAULT_PREFS: NotifyPrefs = { messages: true, groups: true, quiet: false, from: "22:00", to: "08:00", muteUntil: 0 };
+export const DEFAULT_PREFS: NotifyPrefs = { messages: true, groups: true, quiet: false, quietMode: "own", from: "22:00", to: "08:00", muteUntil: 0 };
 const KEY = "customers.notifyPrefs";
 
 export function loadPrefs(): NotifyPrefs {
@@ -41,16 +43,20 @@ export function setMute(hours?: number | 0, now: number = Date.now()) {
 
 const minutes = (hm: string) => { const [h, m] = hm.split(":").map(Number); return (h ?? 0) * 60 + (m ?? 0); };
 
-/** Попадает ли момент в тихие часы (интервал может переходить через полночь). */
-export function inQuietHours(p: NotifyPrefs, now: Date): boolean {
+/** Тихие часы следуют за Windows: перед подсказкой нужно спросить у ядра состояние «Не беспокоить». */
+export const followsWindows = (p: NotifyPrefs): boolean => p.quiet && p.quietMode === "windows";
+
+/** Попадает ли момент в тихие часы (интервал может переходить через полночь); `dnd` — включён ли «Не беспокоить» в Windows. */
+export function inQuietHours(p: NotifyPrefs, now: Date, dnd = false): boolean {
   if (!p.quiet) return false;
+  if (p.quietMode === "windows") return dnd;
   const a = minutes(p.from), b = minutes(p.to), t = now.getHours() * 60 + now.getMinutes();
   if (a === b) return false;
   return a < b ? t >= a && t < b : t >= a || t < b;
 }
 
 /** Показывать ли подсказку этого вида сейчас. */
-export function shouldToast(kind: "message" | "group", p: NotifyPrefs, now: Date = new Date()): boolean {
-  if (isMuted(p, now.getTime()) || inQuietHours(p, now)) return false;
+export function shouldToast(kind: "message" | "group", p: NotifyPrefs, now: Date = new Date(), dnd = false): boolean {
+  if (isMuted(p, now.getTime()) || inQuietHours(p, now, dnd)) return false;
   return kind === "message" ? p.messages : p.groups;
 }

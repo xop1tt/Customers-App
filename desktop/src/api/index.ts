@@ -64,6 +64,8 @@ export const api = {
   setZoom: (scale: number) => call("set_zoom", { scale }),
   setUiLanguage: (language: string) => call("set_ui_language", { language }),
   powerState: () => call<PowerState>("power_state"),
+  /** Включён ли в Windows режим «Не беспокоить»; null — эта версия Windows не сообщает. */
+  doNotDisturb: () => call<boolean | null>("do_not_disturb"),
 
   // поиск и синхронизация
   searchOverview: () => call<SearchOverview>("search_overview"),

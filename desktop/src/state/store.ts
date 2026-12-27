@@ -45,7 +45,7 @@ export interface AppState {
   /** Открытый подраздел настроек; null — первый. */
   settingsSub: string | null;
   exportOpen: boolean;
-  /** Окно быстрого поиска (Ctrl/Cmd+K, пакет G5). */
+  /** Окно быстрого поиска (Ctrl+K, пакет G5). */
   quickOpen: boolean;
   whatsNewOpen: boolean;
   reportOpen: boolean;

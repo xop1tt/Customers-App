@@ -1,4 +1,4 @@
-// Быстрый поиск по Ctrl/Cmd+K (пакет G5, docs/QUICK_SEARCH.md): компании, контакты, сделки, задачи и лиды CRM,
+// Быстрый поиск по Ctrl+K (пакет G5, docs/QUICK_SEARCH.md): компании, контакты, сделки, задачи и лиды CRM,
 // создание записей и переход в разделы. Стрелки выбирают, Enter открывает, Esc закрывает.
 
 import { Fragment, useEffect, useRef, useState } from "react";

@@ -143,7 +143,7 @@ pub fn patch_device_prefs(core: C<'_>, app: tauri::AppHandle, changes: Value) ->
     core.env.device.lock().unwrap().to_json()
 }
 
-/// Язык интерфейса (после выбора пользователя или по языку системы): меню значка в строке меню подстраивается.
+/// Язык интерфейса (после выбора пользователя или по языку системы): меню значка в трее подстраивается.
 #[tauri::command]
 pub fn set_ui_language(app: tauri::AppHandle, language: String) {
     crate::shell::set_ui_language(&app, &language);
@@ -352,6 +352,11 @@ pub fn update_intervals() -> Value {
 
 // ---------------------------------------------------------------- система, журнал, отчёты
 
+/// Включён ли в Windows режим «Не беспокоить»; null — система не сообщает.
+#[tauri::command]
+pub fn do_not_disturb() -> Option<bool> {
+    system::do_not_disturb()
+}
 #[tauri::command]
 pub fn power_state() -> Value {
     serde_json::to_value(system::power_state()).unwrap_or(Value::Null)

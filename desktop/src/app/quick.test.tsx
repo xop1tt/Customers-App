@@ -29,7 +29,7 @@ describe("быстрый поиск: логика", () => {
   });
 });
 
-describe("окно Ctrl/Cmd+K", () => {
+describe("окно Ctrl+K", () => {
   it("находит записи разных типов, Enter открывает карточку в CRM", async () => {
     const deal = (await api.wsList("deals")).items[0]!;
     await api.wsSave("contacts", null, { first_name: "Северин", last_name: "Петров" });

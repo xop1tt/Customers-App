@@ -136,6 +136,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::device_prefs,
         commands::disconnect_crm,
         commands::disconnect_drive,
+        commands::do_not_disturb,
         commands::drives_state,
         commands::error_log,
         commands::exclude,
