@@ -739,7 +739,17 @@ export interface ChatPoll {
 export interface AiToolCall { id?: string; type?: string; function: { name: string; arguments: string | Record<string, unknown> } }
 /** Что модель принимает кроме текста; null — неизвестно (файл отправляется, ответ сервера покажет, принят ли он). */
 export interface AiCaps { vision: boolean | null; audio: boolean | null }
-export interface AiChatReply { choices: { message: { role: string; content: string | null; tool_calls?: AiToolCall[] }; finish_reason?: string }[] }
+export interface AiChatReply {
+  choices: {
+    message: {
+      role: string; content: string | null; tool_calls?: AiToolCall[];
+      /** Размышление модели и исходные части ответа: облачный провайдер ждёт их обратно без изменений. */
+      reasoning_content?: string; native?: unknown;
+    };
+    finish_reason?: string;
+  }[];
+}
+export interface CloudAiModel { id: string; vision: boolean | null; audio: boolean | null }
 
 // ---------------------------------------------------------------- маркетплейс
 

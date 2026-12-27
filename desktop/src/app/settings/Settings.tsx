@@ -13,6 +13,7 @@ import { SourcesSection } from "./SourcesSection";
 import { OutreachSection } from "./OutreachSection";
 import { ReportsSection, UpdatesSection } from "./SystemSections";
 import { AiSection } from "./AiSection";
+import { CloudAiSection } from "./CloudAiSection";
 import { settingsAvailable } from "../../lib/webScope";
 
 interface Item { id: SettingsSection; title: string; icon: string }
@@ -36,6 +37,7 @@ export const CATEGORIES: { title: string; items: Item[] }[] = [
   ] },
   { title: "Ai", items: [
     { id: "ai", title: "Локальная модель", icon: "bot" },
+    { id: "aicloud", title: "Облачные модели", icon: "cloud" },
   ] },
   { title: "Данные", items: [
     { id: "data", title: "Копии и перенос", icon: "database" },
@@ -140,6 +142,7 @@ export function Settings() {
               {current.id === "reports" && <ReportsSection />}
               {current.id === "updates" && <UpdatesSection />}
               {current.id === "ai" && <AiSection />}
+              {current.id === "aicloud" && <CloudAiSection />}
             </div>
             </SubContext.Provider>
           </div>
