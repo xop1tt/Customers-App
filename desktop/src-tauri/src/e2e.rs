@@ -1,9 +1,9 @@
 //! Приёмочные проверки реального приложения (workflow e2e.yml, папка desktop/e2e).
 //!
 //! Модуль есть только в сборке с флагом компиляции `--cfg e2e`; в релиз он не входит (release-check следит за этим).
-//! Идея: в окно настоящего приложения (WKWebView на macOS, WebView2 на Windows) после загрузки страницы вставляется
+//! Идея: в окно настоящего приложения (WebView2 на Windows) после загрузки страницы вставляется
 //! сценарий `driver.js`. Он нажимает кнопки и вызывает команды ядра так же, как интерфейс, сверяет результат с эталоном
-//! и присылает отчёт событием `e2e-report`. Отдельный WebDriver не нужен: для WKWebView его не существует.
+//! и присылает отчёт событием `e2e-report`. Отдельный WebDriver не нужен.
 //!
 //! Переменные окружения (задаёт desktop/e2e/run.cjs):
 //! * `CUSTOMERS_E2E_DIR` — пустая папка: данные приложения, журналы, файлы выгрузки;
@@ -107,8 +107,6 @@ fn payload_text(raw: &str) -> String {
 }
 
 fn screenshot(path: &std::path::Path) {
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("screencapture").arg("-x").arg(path).status();
     #[cfg(windows)]
     {
         let script = format!(
@@ -119,7 +117,7 @@ fn screenshot(path: &std::path::Path) {
         );
         let _ = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).status();
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(windows))]
     let _ = path;
 }
 

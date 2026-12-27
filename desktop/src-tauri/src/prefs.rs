@@ -6,9 +6,9 @@
 //! Интерфейс получает настройки одним объектом и присылает изменения частью объекта (`patch`).
 
 use crate::time::Timestamp;
-use crate::util::{format_date, parse_date};
+use crate::util::parse_date;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -95,7 +95,7 @@ pub struct DevicePrefs {
     pub reports_log_errors: bool,
     pub reports_include_log: bool,
     pub reports_last_seen: Option<String>,
-    /// Старые настройки (UserDefaults macOS) уже перенесены.
+    /// Перенос со старых версий уже выполнен (ненужные секреты версии 1.0 удалены).
     pub legacy_imported: bool,
 }
 
@@ -225,7 +225,7 @@ pub struct AccountPrefs {
     /// Спрашивать подтверждение перед звонком из карточки лида.
     pub confirm_calls: bool,
     pub confirm_calls_version: u32,
-    /// Программа для звонков: system, whatsapp, telegram, viber, skype, teams, facetime.
+    /// Программа для звонков: system, whatsapp, telegram, viber, skype, teams.
     pub call_app: String,
     /// Мастер первого запуска пройден или пропущен для этой учётной записи.
     pub welcome_done: bool,
@@ -379,62 +379,6 @@ impl<T: Prefs> PrefsFile<T> {
     }
 }
 
-// ------------------------------------------------------------------ перенос из UserDefaults macOS
-
-/// Значение из plist как JSON: bool, число, строка, дата (ISO 8601).
-fn plist_json(v: &plist::Value) -> Option<Value> {
-    match v {
-        plist::Value::Boolean(b) => Some(json!(b)),
-        plist::Value::Integer(i) => i.as_signed().map(|n| json!(n)),
-        plist::Value::Real(r) => Some(json!(r)),
-        plist::Value::String(s) => Some(json!(s)),
-        plist::Value::Date(d) => parse_date(&d.to_xml_format()).map(|d| json!(format_date(&d))),
-        _ => None,
-    }
-}
-
-fn split_list(v: &Value) -> Value {
-    let items: Vec<String> = v.as_str().unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    json!(items)
-}
-
-/// Настройки прежней macOS-версии (UserDefaults) → изменения для `DevicePrefs`.
-pub fn legacy_device_patch(defaults: &plist::Dictionary) -> Value {
-    let get = |k: &str| defaults.get(k).and_then(plist_json);
-    let mut out = Map::new();
-    let mut put = |key: &str, v: Option<Value>| {
-        if let Some(v) = v {
-            out.insert(key.into(), v);
-        }
-    };
-    put("checkUpdates", get("updates.auto"));
-    put("updateCheckHours", get("updates.intervalHours"));
-    put("backgroundDownload", get("updates.background"));
-    put("lastUpdateCheck", get("updates.lastCheck"));
-    put("lastSeenVersion", get("app.lastSeenVersion"));
-    put("lightModeAuto", get("power.auto"));
-    put("lightModeThreshold", get("power.threshold").filter(|v| v.as_i64().unwrap_or(0) > 0));
-    put("uiScale", get("appearance.scale").filter(|v| v.as_f64().unwrap_or(0.0) > 0.0));
-    put("compactRows", get("appearance.density").map(|v| json!(v.as_str() == Some("compact"))));
-    put("sidebarHidden", get("sidebar.hidden").map(|v| split_list(&v)));
-    put("sidebarHiddenSources", get("sidebar.hiddenSources").map(|v| split_list(&v)));
-    put("sidebarOrder", get("sidebar.order").map(|v| split_list(&v)));
-    put("sidebarSourceOrder", get("sidebar.sourceOrder").map(|v| split_list(&v)));
-    put("sidebarCounts", get("sidebar.counts"));
-    put("sidebarSources", get("sidebar.sources"));
-    put("sidebarHover", get("sidebar.hover"));
-    put("reportsOfferAfterCrash", get("reports.offerAfterCrash"));
-    put("reportsLogErrors", get("reports.logErrors"));
-    put("reportsIncludeLog", get("reports.includeLog"));
-    put("reportsLastSeen", get("reports.lastSeen"));
-    Value::Object(out)
-}
-
-/// Файл настроек macOS: ~/Library/Preferences/<bundle id>.plist.
-pub fn read_defaults_plist(path: &Path) -> Option<plist::Dictionary> {
-    plist::Value::from_file(path).ok()?.into_dictionary()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -557,41 +501,6 @@ mod tests {
         assert!(!p.patch(&json!({"sidebarCollapsed": "work"})), "не список — не меняется");
         assert!(p.patch(&json!({"sidebarCollapsed": []})));
         assert!(p.value.sidebar_collapsed.is_empty());
-    }
-
-    #[test]
-    fn imports_macos_user_defaults() {
-        let mut d = plist::Dictionary::new();
-        d.insert("updates.auto".into(), false.into());
-        d.insert("updates.intervalHours".into(), 6.into());
-        d.insert("power.threshold".into(), 30.into());
-        d.insert("appearance.density".into(), "compact".into());
-        d.insert("appearance.scale".into(), 1.2.into());
-        d.insert("sidebar.hidden".into(), "archive, excluded".into());
-        d.insert("sidebar.counts".into(), false.into());
-        d.insert("app.lastSeenVersion".into(), "1.0.9".into());
-        let mut dev = PrefsFile::<DevicePrefs>::load(Path::new("/nonexistent/device.json"));
-        let dir = tempfile::tempdir().unwrap();
-        dev.path = dir.path().join("device.json");
-        assert!(dev.patch(&legacy_device_patch(&d)));
-        assert_eq!(
-            (dev.value.check_updates, dev.value.update_check_hours, dev.value.light_mode_threshold, dev.value.compact_rows, dev.value.ui_scale),
-            (false, 6, 30, true, 1.2)
-        );
-        assert_eq!(dev.value.sidebar_hidden, ["archive", "excluded"]);
-        assert!(!dev.value.sidebar_counts);
-        assert_eq!(dev.value.last_seen_version.as_deref(), Some("1.0.9"));
-    }
-
-    #[test]
-    fn plist_roundtrip_from_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.plist");
-        let mut d = plist::Dictionary::new();
-        d.insert("updates.auto".into(), true.into());
-        plist::Value::Dictionary(d).to_file_xml(&path).unwrap();
-        assert!(read_defaults_plist(&path).unwrap().contains_key("updates.auto"));
-        assert!(read_defaults_plist(&dir.path().join("missing.plist")).is_none());
     }
 
     #[test]

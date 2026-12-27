@@ -3,7 +3,7 @@
 use super::session::Core;
 use super::{CmdError, CmdResult};
 use crate::time::Timestamp;
-use crate::updates::{self, AvailableUpdate, Platform, ReleaseInfo, StagedRecord};
+use crate::updates::{self, AvailableUpdate, ReleaseInfo, StagedRecord};
 use crate::util::{parse_date, AppVersion};
 use crate::whatsnew::{self, Decision, InstalledNotes};
 use serde::Serialize;
@@ -77,10 +77,6 @@ impl Default for UpdateState {
             ui_busy: false,
         }
     }
-}
-
-fn platform() -> Platform {
-    Platform::current()
 }
 
 /// Свободное место на диске, где лежит `path` (поднимаясь к существующей папке).
@@ -163,7 +159,7 @@ impl Core {
         let was = self.updates.lock().unwrap().phase.clone();
         self.updates.lock().unwrap().last_attempt = Some(crate::time::now());
         self.set_phase(Phase::Checking);
-        let result = updates::check(self.env.transport.as_ref(), &self.env.version, platform()).await;
+        let result = updates::check(self.env.transport.as_ref(), &self.env.version).await;
         match result {
             Ok(found) => {
                 self.env.patch_device(&json!({"lastUpdateCheck": updates::stamp(&crate::time::now())}));
@@ -201,7 +197,7 @@ impl Core {
         Ok(self.update_info())
     }
 
-    /// Скачивает и проверяет установщик. На macOS ещё достаёт приложение из образа и проверяет его.
+    /// Скачивает и проверяет установщик.
     pub async fn prepare_update(self: &Arc<Self>) -> CmdResult<UpdateInfo> {
         if !self.env.can_update {
             return Err(CmdError::msg("Эта копия приложения не обновляется автоматически: скачайте новую версию на странице релизов."));
@@ -228,15 +224,8 @@ impl Core {
             Ok(f) => f,
             Err(e) => return Err(self.update_failed(e.to_string())),
         };
-        #[cfg(target_os = "macos")]
-        let path = match updates::stage_macos_app(&file, &self.env.bundle_id, &update.version) {
-            Ok(app) => app,
-            Err(e) => return Err(self.update_failed(e.to_string())),
-        };
-        #[cfg(not(target_os = "macos"))]
-        let path = file;
         let record =
-            StagedRecord { version: update.version.to_string(), path: path.display().to_string(), title: update.title.clone(), notes: update.notes.clone() };
+            StagedRecord { version: update.version.to_string(), path: file.display().to_string(), title: update.title.clone(), notes: update.notes.clone() };
         let _ = std::fs::write(self.staged_file(), serde_json::to_string(&record).unwrap_or_default());
         self.updates.lock().unwrap().staged = Some(record);
         self.set_phase(Phase::Ready);
@@ -270,24 +259,14 @@ impl Core {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    fn launch_installer(&self, rec: &StagedRecord) -> Result<(), String> {
-        let bundle = self.env.app_bundle.clone().ok_or("Не найдено расположение приложения.")?;
-        let dmg = std::fs::read_dir(PathBuf::from(&rec.path).parent().ok_or("нет папки загрузки")?)
-            .ok()
-            .and_then(|d| d.filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().and_then(|e| e.to_str()) == Some("dmg")))
-            .unwrap_or_else(|| PathBuf::from(&rec.path));
-        updates::relaunch_macos(&PathBuf::from(&rec.path), &bundle, &dmg).map_err(|e| e.to_string())
-    }
-
     #[cfg(windows)]
     fn launch_installer(&self, rec: &StagedRecord) -> Result<(), String> {
         updates::launch_windows_installer(&PathBuf::from(&rec.path)).map_err(|e| e.to_string())
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(windows))]
     fn launch_installer(&self, _rec: &StagedRecord) -> Result<(), String> {
-        Err("Автоматическая установка доступна только в macOS и Windows.".into())
+        Err("Автоматическая установка доступна только в Windows.".into())
     }
 
     /// Раз в 10 минут: пора ли проверять по настройкам.
@@ -537,7 +516,7 @@ impl Core {
                         }
                     },
                 };
-                let features = whatsnew::build(&notes, platform());
+                let features = whatsnew::build(&notes);
                 Ok(
                     json!({"show": true, "version": self.env.version.to_string(), "title": title, "page": page, "features": features, "notes": updates::plain_notes(&notes, Some(1200))}),
                 )
@@ -568,10 +547,7 @@ mod tests {
     }
 
     fn installer_name() -> &'static str {
-        match platform() {
-            Platform::MacOs => "Customers-v9.9.9-macOS.dmg",
-            Platform::Windows => "Customers-v9.9.9-Windows-x64-Setup.exe",
-        }
+        "Customers-v9.9.9-Windows-x64-Setup.exe"
     }
 
     #[tokio::test]

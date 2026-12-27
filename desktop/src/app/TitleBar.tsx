@@ -1,10 +1,9 @@
 // Собственный заголовок окна (окно без системной рамки): название не выводится, по центру — глобальный поиск,
-// по краям кнопки окна: на macOS «светофор» слева, на Windows — справа. Рядом с поиском — кнопки, которые
+// справа кнопки окна Windows. Рядом с поиском — кнопки, которые
 // показывают и скрывают левую (разделы) и правую (карточка) панели. Пустое место перетаскивает окно.
 
 import { useEffect, useState } from "react";
 import { isTauri, isWeb } from "../api/backend";
-import { isMac } from "../lib/platform";
 import { isLeadList } from "../lib/leads";
 import { getState, patchDevice, setState, useStore } from "../state/store";
 import { IconButton } from "../ui/kit";
@@ -22,13 +21,11 @@ const run = (f: (w: Win) => Promise<unknown>) => () => { void appWindow().then((
 
 export function TitleBar() {
   const ready = useStore((s) => s.phase === "ready");
-  const platform = useStore((s) => s.boot?.platform);
-  const mac = platform ? platform === "macos" : isMac();
   return (
-    <div className={`titlebar ${mac ? "mac" : "win"}`} data-tauri-drag-region role="banner">
-      <div className="titlebar-side" data-tauri-drag-region>{mac && !isWeb && <Dots />}{ready && <LeftToggle />}</div>
+    <div className="titlebar win" data-tauri-drag-region role="banner">
+      <div className="titlebar-side" data-tauri-drag-region>{ready && <LeftToggle />}</div>
       <div className="titlebar-center">{ready && <GlobalSearch />}</div>
-      <div className="titlebar-side end" data-tauri-drag-region>{ready && <RightToggle />}{!mac && !isWeb && <WinControls />}</div>
+      <div className="titlebar-side end" data-tauri-drag-region>{ready && <RightToggle />}{!isWeb && <WinControls />}</div>
     </div>
   );
 }
@@ -64,16 +61,6 @@ function RightToggle() {
   };
   const tip = !usable ? "Правая панель: откройте карточку" : shown ? "Скрыть правую панель" : "Показать правую панель";
   return <IconButton icon="panelRight" className="titlebar-toggle" tip={tip} aria-pressed={shown} disabled={!usable} onClick={toggle} />;
-}
-
-function Dots() {
-  return (
-    <div className="titlebar-dots" role="group" aria-label="Окно">
-      <button type="button" className="titlebar-dot close" aria-label="Закрыть окно" onClick={run((w) => w.close())} />
-      <button type="button" className="titlebar-dot min" aria-label="Свернуть окно" onClick={run((w) => w.minimize())} />
-      <button type="button" className="titlebar-dot max" aria-label="Развернуть окно" onClick={run((w) => w.toggleMaximize())} />
-    </div>
-  );
 }
 
 function WinControls() {

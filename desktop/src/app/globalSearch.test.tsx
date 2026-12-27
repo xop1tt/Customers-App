@@ -30,15 +30,13 @@ describe("поле глобального поиска", () => {
     expect(container.querySelector("header.topbar .gsearch")).toBeNull();
   });
 
-  it("кнопки окна: на Windows справа, на macOS «светофор» слева; вне приложения они ничего не делают", () => {
+  it("кнопки окна Windows справа; «светофора» macOS нет; вне приложения кнопки ничего не делают", () => {
     setState({ boot: { platform: "windows" } as never });
-    const { container, rerender } = render(<TitleBar />);
+    const { container } = render(<TitleBar />);
     expect(within(container.querySelector(".titlebar-win") as HTMLElement).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Свернуть окно", "Развернуть окно", "Закрыть окно"]);
     fireEvent.click(screen.getByRole("button", { name: "Закрыть окно" }));
-    setState({ boot: { platform: "macos" } as never });
-    rerender(<TitleBar />);
-    expect(container.querySelector(".titlebar-win")).toBeNull();
-    expect(container.querySelector(".titlebar-side .titlebar-dots")).not.toBeNull();
+    expect(container.querySelector(".titlebar-dots")).toBeNull();
+    expect(container.querySelector(".titlebar.mac")).toBeNull();
     setState({ boot: null });
   });
 

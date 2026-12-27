@@ -85,7 +85,7 @@ export function Popover({ anchor, onClose, placement = "bottom-start", children,
     };
   }, [onClose, ignore]);
 
-  // Пока положение не посчитано, слой прозрачен. `visibility: hidden` не используем: в WebKit (macOS)
+  // Пока положение не посчитано, слой прозрачен. `visibility: hidden` не используем: в WebKit (Safari, веб-версия)
   // после его снятия текст внутри слоя мог не отрисоваться.
   const style: React.CSSProperties = pos ? { left: pos.x, top: pos.y } : { left: 0, top: 0, opacity: 0, pointerEvents: "none", animation: "none" };
   if (minWidth === "anchor" && isRect(anchor)) style.minWidth = anchor.width;
