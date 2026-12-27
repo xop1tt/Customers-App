@@ -179,9 +179,9 @@ export function UpdatesSection() {
         <SettingRow title="Проверять обновления автоматически"><Switch checked={d.checkUpdates} onChange={(v) => void patchDevice({ checkUpdates: v })} /></SettingRow>
         <SettingRow title="Как часто проверять"><Select width={180} disabled={!d.checkUpdates} value={d.updateCheckHours} options={(intervals.length ? intervals : [{ hours: d.updateCheckHours, title: `${d.updateCheckHours} ч` }]).map((i) => ({ value: i.hours, label: i.title }))} onChange={(v) => void patchDevice({ updateCheckHours: v })} /></SettingRow>
         <SettingRow title="Проверять при запуске" hint="При каждом открытии Customers сначала ищет обновление. Если оно есть, скачивается и ставится, и программа открывается уже новой версией."><Switch label="Проверять при запуске" checked={d.checkOnLaunch} disabled={!d.checkUpdates} onChange={(v) => void patchDevice({ checkOnLaunch: v })} /></SettingRow>
-        <SettingRow title="Скачивать в фоне" hint="Найденное обновление скачивается, пока вы работаете."><Switch checked={d.backgroundDownload} disabled={!d.checkUpdates} onChange={(v) => void patchDevice({ backgroundDownload: v })} /></SettingRow>
+        <SettingRow title="Скачивать в фоне" hint="Найденное обновление скачивается, пока вы работаете. При экономии энергии загрузка ждёт, пока она закончится."><Switch checked={d.backgroundDownload} disabled={!d.checkUpdates} onChange={(v) => void patchDevice({ backgroundDownload: v })} /></SettingRow>
         <SettingRow title="Устанавливать, пока компьютером не пользуются" hint="Скачанное обновление ставится само через 15 минут без действий за компьютером, если не идёт поиск и не открыто окно с вводом. Иначе оно ставится при следующем запуске или по кнопке «Обновить»."><Switch label="Устанавливать, пока компьютером не пользуются" checked={d.installWhenIdle} onChange={(v) => void patchDevice({ installWhenIdle: v })} /></SettingRow>
-      <SeeAlso items={[{ section: "system", sub: "startup", label: "Система — запуск и фон" }]} />
+      <SeeAlso items={[{ section: "system", sub: "startup", label: "Система — запуск и фон" }, { section: "system", sub: "power", label: "Система — экономия энергии" }]} />
       </Group>
 
       <Group title="История версий" sub="history">

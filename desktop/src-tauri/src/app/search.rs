@@ -3,15 +3,21 @@
 use super::session::{Core, Session};
 use super::system::KeepAwake;
 use super::CmdResult;
-use crate::search::engine::{SearchEngine, SearchOptions, SearchReport, StoreRepo};
-use crate::search::settings::{source_problem, SearchSecrets, SearchSettings};
+use crate::search::engine::{SearchEngine, SearchOptions, SearchReport, SearchRepository, StoreRepo};
+use crate::search::schedule;
+use crate::search::settings::{source_problem, SearchSecrets, SearchSettings, ALL_SOURCES};
 use crate::secrets;
+use crate::time::Timestamp;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+
+/// Как часто автопоиск перепроверяет, можно ли начинать (идёт другой поиск или экономия энергии).
+const AUTO_SEARCH_TICK: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct SearchState {
@@ -19,7 +25,7 @@ pub struct SearchState {
     pub progress: Option<String>,
     pub cancel: Option<CancellationToken>,
     pub last_report: Option<SearchReport>,
-    /// Будит цикл автопоиска, когда меняется интервал.
+    /// Будит цикл автопоиска, когда меняется интервал или настройки источников.
     pub reschedule: Arc<tokio::sync::Notify>,
 }
 
@@ -67,7 +73,7 @@ impl Core {
         let s = self.require()?;
         let settings = s.settings.lock().unwrap().clone();
         let problems: serde_json::Map<String, Value> =
-            crate::search::settings::ALL_SOURCES.iter().map(|k| (k.to_string(), self.source_problem(&s, k).map(Value::from).unwrap_or(Value::Null))).collect();
+            ALL_SOURCES.iter().map(|k| (k.to_string(), self.source_problem(&s, k).map(Value::from).unwrap_or(Value::Null))).collect();
         Ok(
             json!({"settings": settings, "hasVkToken": !self.vk_token(&s).is_empty(), "problems": problems, "autoSearchMinutes": s.account_prefs().auto_search_minutes}),
         )
@@ -83,9 +89,10 @@ impl Core {
     /// Сохранить настройки источников (хранятся в базе пользователя и синхронизируются).
     pub fn set_search_settings(self: &Arc<Self>, json: &Value) -> CmdResult<()> {
         let s = self.require()?;
-        let new = SearchSettings::decode(&json.to_string());
+        let mut new = SearchSettings::decode(&json.to_string());
         let changed = {
             let mut cur = s.settings.lock().unwrap();
+            new.stamp_items(&cur, &crate::util::now_string());
             if *cur == new {
                 false
             } else {
@@ -96,6 +103,7 @@ impl Core {
         if changed {
             s.with_store(|st| st.set_synced_value("search.settings", &new.encoded()))?;
             self.env.emit("search-settings", Value::Null);
+            s.search.lock().unwrap().reschedule.notify_one();
             self.sync_soon(&s);
         }
         Ok(())
@@ -136,11 +144,11 @@ impl Core {
     /// Запуск поиска. `force` — без учёта интервалов источников; `only` — только эти источники.
     pub fn run_search(self: &Arc<Self>, force: bool, only: Option<HashSet<String>>, quiet: bool) -> CmdResult<()> {
         let s = self.require()?;
-        self.run_search_for(&s, force, only, quiet);
+        self.run_search_for(&s, SearchOptions { force, only, own_only: false }, quiet);
         Ok(())
     }
 
-    pub(crate) fn run_search_for(self: &Arc<Self>, s: &Arc<Session>, force: bool, only: Option<HashSet<String>>, quiet: bool) {
+    pub(crate) fn run_search_for(self: &Arc<Self>, s: &Arc<Session>, options: SearchOptions, quiet: bool) {
         let cancel = CancellationToken::new();
         {
             let mut st = s.search.lock().unwrap();
@@ -165,10 +173,14 @@ impl Core {
                 cancel,
             );
             engine.sleeper = core.env.sleeper.clone();
-            let guard = KeepAwake::new();
+            // При экономии энергии поиск не мешает компьютеру уснуть; началась посреди поиска — запрет снимается.
+            let guard = Arc::new(Mutex::new((!core.env.energy_saving()).then(KeepAwake::new)));
             let progress = {
-                let (core, session) = (core.clone(), session.clone());
+                let (core, session, guard) = (core.clone(), session.clone(), guard.clone());
                 move |text: &str| {
+                    if core.env.energy_saving() {
+                        guard.lock().unwrap().take();
+                    }
                     let mut st = session.search.lock().unwrap();
                     if st.running {
                         st.progress = Some(text.to_string());
@@ -177,8 +189,8 @@ impl Core {
                     }
                 }
             };
-            let report = engine.run(&SearchOptions { force, only }, &progress).await;
-            drop(guard);
+            let report = engine.run(&options, &progress).await;
+            guard.lock().unwrap().take();
             core.finish_search(&session, report, quiet);
         });
     }
@@ -230,33 +242,71 @@ impl Core {
         Ok(self.require()?.search_status())
     }
 
+    /// Автопоиск сейчас приостановлен: идёт экономия энергии, а искать в ней не разрешено. Касается и записей
+    /// со своей частотой; кнопки поиска работают.
+    fn auto_search_paused(&self) -> bool {
+        !self.env.device_prefs().energy_search && self.env.energy_saving()
+    }
+
+    /// Ближайший срок среди лент, каналов и сообществ со своей частотой (только у работающих источников).
+    fn next_own_check(&self, s: &Session) -> Option<Timestamp> {
+        let settings = s.settings.lock().unwrap().clone();
+        let repo = StoreRepo(s.store.clone());
+        let now = crate::time::now();
+        ALL_SOURCES
+            .iter()
+            .filter(|k| settings.is_enabled(k) && self.source_problem(s, k).is_none())
+            .filter_map(|k| schedule::next_own_due(&settings, k, &repo.item_checks(k), repo.last_success(k), now))
+            .min()
+    }
+
+    /// Автопоиск: сразу после открытия программы и дальше, пока она открыта. Опрашиваются только источники, у которых
+    /// подошёл свой интервал (защита от блокировок площадок), поэтому частые перезапуски безопасны. Записи со своей
+    /// частотой проверяются в свой срок, не дожидаясь общего. Пропущенное за время экономии энергии навёрстывается,
+    /// когда она закончится.
+    async fn auto_search_loop(self: Arc<Self>, session: Arc<Session>) {
+        let wake = session.search.lock().unwrap().reschedule.clone();
+        let period = |minutes: u32| Duration::from_secs(u64::from(minutes) * 60);
+        let startup = self.env.startup_search;
+        tokio::time::sleep(startup.unwrap_or(AUTO_SEARCH_TICK)).await;
+        let mut minutes = session.account_prefs().auto_search_minutes;
+        let mut next = Instant::now() + if startup.is_some() { Duration::ZERO } else { period(minutes) };
+        loop {
+            let chosen = session.account_prefs().auto_search_minutes;
+            if chosen != minutes {
+                minutes = chosen;
+                next = Instant::now() + period(minutes);
+            }
+            if minutes == 0 {
+                wake.notified().await;
+                continue;
+            }
+            let common = Instant::now() >= next;
+            let own_in = self.next_own_check(&session).map(|at| Duration::from_secs(at.duration_since(crate::time::now()).as_secs().max(0) as u64));
+            let wait = if common || own_in == Some(Duration::ZERO) {
+                if !self.auto_search_paused() && !session.search_status().running {
+                    if common {
+                        next = Instant::now() + period(minutes);
+                    }
+                    self.run_search_for(&session, SearchOptions { force: false, only: None, own_only: !common }, true);
+                }
+                AUTO_SEARCH_TICK
+            } else {
+                // Не дольше 10 минут: часы компьютера могли перевести, а сам он — спать.
+                own_in.unwrap_or(Duration::MAX).min(next - Instant::now()).clamp(Duration::from_secs(1), 10 * AUTO_SEARCH_TICK)
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = wake.notified() => {}
+            }
+        }
+    }
+
     /// Фоновые задачи открытой записи: автопоиск, суточная копия, синхронизация.
     pub(crate) fn start_background(self: &Arc<Self>, s: &Arc<Session>) {
         let mut tasks = s.tasks.lock().unwrap();
-        // Автопоиск: сразу после открытия программы и дальше, пока она открыта. Опрашиваются только источники,
-        // у которых подошёл свой интервал (защита от блокировок площадок), поэтому частые перезапуски безопасны.
         let (core, session) = (self.clone(), s.clone());
-        let startup = self.env.startup_search;
-        tasks.push(tokio::spawn(async move {
-            if let Some(delay) = startup {
-                tokio::time::sleep(delay).await;
-                if session.account_prefs().auto_search_minutes > 0 {
-                    core.run_search_for(&session, false, None, true);
-                }
-            }
-            loop {
-                let minutes = session.account_prefs().auto_search_minutes;
-                let wake = session.search.lock().unwrap().reschedule.clone();
-                if minutes == 0 {
-                    wake.notified().await;
-                    continue;
-                }
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(u64::from(minutes) * 60)) => core.run_search_for(&session, false, None, true),
-                    _ = wake.notified() => {}
-                }
-            }
-        }));
+        tasks.push(tokio::spawn(async move { core.auto_search_loop(session).await }));
         // Приложение может работать в фоне днями: проверяем суточную копию каждый час. Первая проверка — не сразу:
         // запуск и открытие окна важнее копии базы, а копирование файла идёт в отдельном потоке, не занимая рабочие потоки.
         let (core, session) = (self.clone(), s.clone());
@@ -330,6 +380,97 @@ mod tests {
         core.patch_account_prefs(&json!({"autoSearchMinutes": 0})).unwrap();
         tokio::time::sleep(Duration::from_millis(700)).await;
         assert_eq!(f.events.count("search-finished"), 0, "автопоиск выключен — при открытии не ищем");
+    }
+
+    fn saver(on: bool) -> crate::app::system::PowerState {
+        crate::app::system::PowerState { system_saver: on, ..Default::default() }
+    }
+
+    async fn wait_searches(f: &super::super::testing::Fixture, n: usize) -> usize {
+        for _ in 0..100 {
+            if f.events.count("search-finished") >= n {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        f.events.count("search-finished")
+    }
+
+    #[tokio::test]
+    async fn energy_saving_pauses_auto_search_until_it_ends_or_is_allowed() {
+        for allowed in [false, true] {
+            let mut f = fixture(false, vec![Ok(HttpResponse::new(200, RSS_XML)), Ok(HttpResponse::new(200, RSS_XML))]);
+            let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let env = Arc::get_mut(&mut f.env).expect("env ещё не раздан");
+            env.startup_search = Some(Duration::from_millis(200));
+            let flag = on.clone();
+            env.power = Arc::new(move || saver(flag.load(std::sync::atomic::Ordering::SeqCst)));
+            f.env.patch_device(&json!({"energySearch": allowed}));
+            let core = Core::new(f.env.clone());
+            core.sign_in_test_user("anna");
+            // своя частота от экономии энергии не освобождает
+            let mut settings = rss_settings();
+            settings["rss"]["items"] = json!({"https://fl.ru/rss": {"intervalHours": 2}});
+            core.set_search_settings(&settings).unwrap();
+            if allowed {
+                assert_eq!(wait_searches(&f, 1).await, 1, "разрешено искать при экономии энергии");
+                continue;
+            }
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert!(f.transport.urls().is_empty(), "при экономии энергии автопоиск ждёт");
+            // экономия закончилась: пропущенная проверка выполняется, не дожидаясь следующего срока
+            on.store(false, std::sync::atomic::Ordering::SeqCst);
+            core.session().unwrap().search.lock().unwrap().reschedule.notify_one();
+            assert_eq!(wait_searches(&f, 1).await, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn manual_search_works_while_saving_energy() {
+        let mut f = fixture(false, vec![Ok(HttpResponse::new(200, RSS_XML))]);
+        Arc::get_mut(&mut f.env).expect("env ещё не раздан").power = Arc::new(|| saver(true));
+        let core = Core::new(f.env.clone());
+        core.sign_in_test_user("anna");
+        core.set_search_settings(&rss_settings()).unwrap();
+        core.run_search(true, None, false).unwrap();
+        wait_finished(&core).await;
+        assert_eq!(core.session().unwrap().with_store(|st| st.lead_count()), 1);
+    }
+
+    #[tokio::test]
+    async fn item_with_own_frequency_is_skipped_by_common_search_and_keeps_its_date() {
+        let f = fixture(false, vec![Ok(HttpResponse::new(200, RSS_XML)); 6]);
+        let core = Core::new(f.env.clone());
+        core.sign_in_test_user("anna");
+        let s = core.session().unwrap();
+        let mut settings = rss_settings();
+        settings["rss"]["feeds"] = json!(["https://a.ru/rss", "https://b.ru/rss"]);
+        settings["rss"]["items"] = json!({"https://b.ru/rss": {"intervalHours": 24}});
+        core.set_search_settings(&settings).unwrap();
+        assert!(s.settings.lock().unwrap().added_at("fl_ru", "https://b.ru/rss").is_some(), "дата добавления записана");
+        assert!(core.next_own_check(&s).is_some_and(|at| at <= crate::time::now()), "новую ленту пора проверить");
+        core.run_search(true, None, true).unwrap(); // первый раз — обе
+        wait_finished(&core).await;
+        core.run_search(true, None, true).unwrap(); // «Найти лиды»: только «По умолчанию»
+        wait_finished(&core).await;
+        assert_eq!(f.transport.urls(), ["https://a.ru/rss", "https://b.ru/rss", "https://a.ru/rss"]);
+        let due = core.next_own_check(&s).unwrap();
+        assert!(due > crate::time::now() + crate::time::hours(23) && due < crate::time::now() + crate::time::hours(25));
+        // Между автопоисками до срока не проверяется ничего, и пустая проверка в журнал не попадает.
+        core.run_search_for(&s, SearchOptions { force: false, only: None, own_only: true }, true);
+        wait_finished(&core).await;
+        assert_eq!(f.transport.urls().len(), 3);
+        // «Проверить сейчас» у источника — все записи.
+        core.run_search(true, Some(HashSet::from(["fl_ru".to_string()])), true).unwrap();
+        wait_finished(&core).await;
+        assert_eq!(f.transport.urls().len(), 5);
+        // Все записи со своей частотой: «Найти лиды» объясняет, почему ничего не искалось.
+        settings["rss"]["feeds"] = json!(["https://b.ru/rss"]);
+        core.set_search_settings(&settings).unwrap();
+        core.run_search(true, None, true).unwrap();
+        wait_finished(&core).await;
+        assert!(core.search_status().unwrap().last_report.unwrap().summary().contains("своя частота"));
+        assert_eq!(f.transport.urls().len(), 5);
     }
 
     #[tokio::test]

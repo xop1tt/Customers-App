@@ -5,6 +5,7 @@ import { intervalTitle, plural, shortRelative } from "../../lib/format";
 import { SOURCES, type SourceMeta, INTERVAL_OPTIONS, sourceItemCount, sourceSettings } from "../../lib/sources";
 import { feedUrl, keyword, region, telegramChannel, vkCommunity } from "../../lib/sourceInput";
 import { Button, Checkbox, Group, Notice, NumberInput, PasswordInput, Select, SettingRow, SubContext, Switch, Tag, TextInput, ValueList } from "../../ui/kit";
+import { SourceList } from "./SourceList";
 import { confirmDialog } from "../../ui/overlay";
 import { attempt, refreshOverview, toast, updateSettings, useStore } from "../../state/store";
 import { startSearch } from "../../state/actions";
@@ -34,7 +35,7 @@ export function SourcesSection() {
       {overview.problems[meta.key] && <Notice tone="warn">{overview.problems[meta.key]}</Notice>}
       <SourceEditor meta={meta} settings={overview.settings} hasVk={overview.hasVkToken} />
       <Group title="Действия">
-        <SettingRow title="Проверить сейчас" hint="Запустит поиск только по этому источнику.">
+        <SettingRow title="Проверить сейчас" hint={meta.group === "osm" ? "Запустит поиск только по этому источнику." : "Запустит поиск только по этому источнику: по всем записям, в том числе со своей частотой."}>
           <Button icon="play" disabled={search.running || !cfg.enabled} onClick={() => void startSearch([meta.key])}>Запустить</Button>
         </SettingRow>
         <SettingRow title="Сбросить историю источника" hint="Источник снова обработает записи, которые уже видел. Лиды в базе не удаляются.">
@@ -48,9 +49,9 @@ export function SourcesSection() {
   );
 }
 
-function IntervalRow({ hours, onChange }: { hours: number; onChange: (h: number) => void }) {
+function IntervalRow({ hours, onChange, own }: { hours: number; onChange: (h: number) => void; own?: boolean }) {
   return (
-    <SettingRow title="Как часто проверять" hint="Источник проверяется не чаще этого интервала, даже если поиск запущен вручную чаще.">
+    <SettingRow title="Как часто проверять" hint={own ? "Для записей с частотой «По умолчанию». Запись со своей частотой проверяется только по своему расписанию, отдельно от остальных." : "Источник проверяется не чаще этого интервала, даже если поиск запущен вручную чаще."}>
       <Select width={190} value={hours} options={intervals([hours])} onChange={onChange} label="Интервал" />
     </SettingRow>
   );
@@ -65,26 +66,26 @@ function SourceEditor({ meta, settings, hasVk }: { meta: SourceMeta; settings: S
       return (
         <>
           <Group title="Ленты">
-            <ValueList items={settings.rss.feeds} onChange={(feeds) => set((s) => { s.rss.feeds = feeds; })} normalize={feedUrl} placeholder="Адрес ленты, например https://www.fl.ru/rss/all.xml" emptyText="Лент пока нет." onRejected={rejectedToast("ссылки")} />
+            <SourceList label="Ленты" values={settings.rss.feeds} items={settings.rss.items} onChange={(feeds, items) => set((s) => { s.rss.feeds = feeds; s.rss.items = items; })} normalize={feedUrl} placeholder="Адрес ленты, например https://www.fl.ru/rss/all.xml" emptyText="Лент пока нет." onRejected={rejectedToast("ссылки")} />
           </Group>
           <Group title="Ключевые слова" note="Если слова заданы, берутся только записи, где встречается хотя бы одно из них. Пусто: подходят все записи.">
             <ValueList items={settings.rss.keywords} onChange={(keywords) => set((s) => { s.rss.keywords = keywords; })} normalize={keyword} placeholder="Слово или фраза" />
           </Group>
-          <Group title="Расписание"><IntervalRow hours={settings.rss.intervalHours} onChange={(h) => set((s) => { s.rss.intervalHours = h; })} /></Group>
+          <Group title="Расписание"><IntervalRow own hours={settings.rss.intervalHours} onChange={(h) => set((s) => { s.rss.intervalHours = h; })} /></Group>
         </>
       );
     case "telegram":
       return (
         <>
           <Group title="Каналы" note="Нужны публичные каналы с веб-просмотром (t.me/s/…). Можно вставить ссылку или имя через @.">
-            <ValueList items={settings.telegram.channels} prefix="@" onChange={(channels) => set((s) => { s.telegram.channels = channels; })} normalize={telegramChannel} placeholder="@канал или https://t.me/канал" emptyText="Каналов пока нет." onRejected={rejectedToast("каналы")} />
+            <SourceList label="Каналы" values={settings.telegram.channels} items={settings.telegram.items} prefix="@" onChange={(channels, items) => set((s) => { s.telegram.channels = channels; s.telegram.items = items; })} normalize={telegramChannel} placeholder="@канал или https://t.me/канал" emptyText="Каналов пока нет." onRejected={rejectedToast("каналы")} />
           </Group>
           <Group title="Ключевые слова">
             <ValueList items={settings.telegram.keywords} onChange={(keywords) => set((s) => { s.telegram.keywords = keywords; })} normalize={keyword} placeholder="Слово или фраза" />
           </Group>
           <Group title="Параметры">
             <SettingRow title="Страниц на канал" hint="Каждая страница — около 20 последних сообщений."><NumberInput value={settings.telegram.maxPages} min={1} max={10} onChange={(v) => set((s) => { s.telegram.maxPages = v; })} /></SettingRow>
-            <IntervalRow hours={settings.telegram.intervalHours} onChange={(h) => set((s) => { s.telegram.intervalHours = h; })} />
+            <IntervalRow own hours={settings.telegram.intervalHours} onChange={(h) => set((s) => { s.telegram.intervalHours = h; })} />
           </Group>
         </>
       );
@@ -95,7 +96,7 @@ function SourceEditor({ meta, settings, hasVk }: { meta: SourceMeta; settings: S
             <VkToken hasToken={hasVk} />
           </Group>
           <Group title="Сообщества">
-            <ValueList items={settings.vk.communities} onChange={(communities) => set((s) => { s.vk.communities = communities; })} normalize={vkCommunity} placeholder="Ссылка или короткое имя сообщества" emptyText="Сообществ пока нет." onRejected={rejectedToast("сообщества")} />
+            <SourceList label="Сообщества" values={settings.vk.communities} items={settings.vk.items} onChange={(communities, items) => set((s) => { s.vk.communities = communities; s.vk.items = items; })} normalize={vkCommunity} placeholder="Ссылка или короткое имя сообщества" emptyText="Сообществ пока нет." onRejected={rejectedToast("сообщества")} />
           </Group>
           <Group title="Ключевые слова">
             <ValueList items={settings.vk.keywords} onChange={(keywords) => set((s) => { s.vk.keywords = keywords; })} normalize={keyword} placeholder="Слово или фраза" />
@@ -103,7 +104,7 @@ function SourceEditor({ meta, settings, hasVk }: { meta: SourceMeta; settings: S
           <Group title="Параметры">
             <SettingRow title="Записей на странице"><NumberInput value={settings.vk.pageSize} min={5} max={100} step={5} onChange={(v) => set((s) => { s.vk.pageSize = v; })} /></SettingRow>
             <SettingRow title="Страниц на сообщество"><NumberInput value={settings.vk.maxPages} min={1} max={10} onChange={(v) => set((s) => { s.vk.maxPages = v; })} /></SettingRow>
-            <IntervalRow hours={settings.vk.intervalHours} onChange={(h) => set((s) => { s.vk.intervalHours = h; })} />
+            <IntervalRow own hours={settings.vk.intervalHours} onChange={(h) => set((s) => { s.vk.intervalHours = h; })} />
           </Group>
         </>
       );

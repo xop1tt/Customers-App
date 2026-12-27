@@ -3,6 +3,7 @@
 use crate::error::AppResult;
 use crate::models::{LeadData, LeadKind, SaveOutcome};
 use crate::search::http::{real_sleeper, HttpSettings, HttpTransport, SearchError, Sleeper, SourceHttp};
+use crate::search::schedule::{self, Checks, Plan, Trigger, CHECKS_KEY};
 use crate::search::scoring::Scorer;
 use crate::search::settings::{self as cfg, SearchSecrets, SearchSettings};
 use crate::search::sources::{self, Candidate, FetchResult, SearchMemory};
@@ -11,7 +12,7 @@ use crate::store::LeadStore;
 use crate::time::Timestamp;
 use crate::util::{self, source_title};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
@@ -20,6 +21,9 @@ pub trait SearchRepository: SearchMemory {
     fn source_cursor(&self, source: &str) -> Option<String>;
     fn last_success(&self, source: &str) -> Option<Timestamp>;
     fn mark_attempt(&self, source: &str);
+    /// Когда проверялись отдельные ленты, каналы и сообщества источника.
+    fn item_checks(&self, source: &str) -> Checks;
+    fn save_item_checks(&self, source: &str, checks: &Checks);
     fn finish_source(&self, source: &str, ok: bool, partial: bool, error: Option<&str>, cursor: Option<&str>);
     fn save(&self, lead: &LeadData, id: &str, fingerprint: &str) -> AppResult<SaveOutcome>;
     fn log_error(&self, module: &str, message: &str);
@@ -34,6 +38,10 @@ pub struct StoreRepo(pub Arc<Mutex<LeadStore>>);
 impl StoreRepo {
     fn with<T>(&self, f: impl FnOnce(&LeadStore) -> T) -> T {
         f(&self.0.lock().unwrap())
+    }
+
+    fn all_checks(&self) -> BTreeMap<String, Checks> {
+        self.with(|s| s.value(CHECKS_KEY)).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 }
 
@@ -65,6 +73,14 @@ impl SearchRepository for StoreRepo {
     fn mark_attempt(&self, source: &str) {
         self.with(|s| s.mark_attempt(source))
     }
+    fn item_checks(&self, source: &str) -> Checks {
+        self.all_checks().remove(source).unwrap_or_default()
+    }
+    fn save_item_checks(&self, source: &str, checks: &Checks) {
+        let mut all = self.all_checks();
+        all.insert(source.to_string(), checks.clone());
+        let _ = self.with(|s| s.set_value(CHECKS_KEY, &serde_json::to_string(&all).unwrap_or_default()));
+    }
     fn finish_source(&self, source: &str, ok: bool, partial: bool, error: Option<&str>, cursor: Option<&str>) {
         self.with(|s| s.finish_source(source, ok, partial, error, cursor))
     }
@@ -88,11 +104,24 @@ pub struct SearchOptions {
     pub force: bool,
     /// Только эти источники (кнопка «Проверить сейчас» у источника).
     pub only: Option<HashSet<String>>,
+    /// Только ленты, каналы и сообщества со своей частотой, у которых подошёл срок (между автопоисками).
+    pub own_only: bool,
+}
+
+impl SearchOptions {
+    fn trigger(&self) -> Trigger {
+        match (self.own_only, self.force, self.only.is_some()) {
+            (true, ..) => Trigger::OwnOnly,
+            (_, true, true) => Trigger::SourceNow,
+            (_, true, false) => Trigger::AllNow,
+            _ => Trigger::Auto,
+        }
+    }
 }
 
 impl Default for SearchOptions {
     fn default() -> Self {
-        Self { force: true, only: None }
+        Self { force: true, only: None, own_only: false }
     }
 }
 
@@ -202,8 +231,22 @@ impl SearchEngine {
                 report.sources.push(r);
                 continue;
             }
-            if !options.force {
-                if let Some(last) = self.repo.last_success(key) {
+            let last_success = self.repo.last_success(key);
+            let mut checks = self.repo.item_checks(key);
+            // У источника со списком записей (кроме карт) решение принимается по каждой записи.
+            let plan = (key != cfg::OSM).then(|| schedule::plan(&self.settings, key, options.trigger(), &checks, last_success, (self.now)()));
+            if let Some(p) = &plan {
+                if p.items.is_empty() {
+                    if options.force {
+                        r.skipped = Some("у всех записей своя частота проверки, срок ещё не подошёл".into());
+                        report.sources.push(r);
+                    }
+                    continue;
+                }
+            } else if options.own_only {
+                continue;
+            } else if !options.force {
+                if let Some(last) = last_success {
                     if (self.now)().duration_since(last).as_millis() as f64 / 1000.0 < self.settings.interval_hours(key) * 3600.0 {
                         continue; // ещё рано
                     }
@@ -215,7 +258,16 @@ impl SearchEngine {
             }
             progress(&format!("{}: поиск…", source_title(key)));
             self.repo.mark_attempt(key);
-            match self.fetch(key).await {
+            let fetched = self.fetch(key, plan.as_ref()).await;
+            if let Some(p) = &plan {
+                let failed = match &fetched {
+                    Ok(f) => f.failed.clone(),
+                    Err(_) => p.items.iter().cloned().collect(),
+                };
+                schedule::record(&self.settings, key, p, &failed, &mut checks, last_success, (self.now)());
+                self.repo.save_item_checks(key, &checks);
+            }
+            match fetched {
                 Ok(fetched) => {
                     r.warnings = fetched.warnings.clone();
                     r.errors = fetched.partial_errors.clone();
@@ -227,7 +279,9 @@ impl SearchEngine {
                             r.errors.push(e.to_string());
                         }
                     }
-                    let all_failed = !fetched.partial_errors.is_empty() && fetched.partial_errors.len() >= fetched.items;
+                    // Не ответил один канал со своей частотой — это частичный сбой, а не отказ всего источника.
+                    let representative = plan.as_ref().map(|p| p.group || p.whole).unwrap_or(true);
+                    let all_failed = representative && !fetched.partial_errors.is_empty() && fetched.partial_errors.len() >= fetched.items;
                     r.failed = all_failed;
                     for e in &fetched.partial_errors {
                         self.repo.log_error(key, e);
@@ -260,15 +314,25 @@ impl SearchEngine {
         }
         let _ = self.repo.search_finished();
         let ok = report.failed().is_empty() && !report.cancelled;
-        if report.sources.iter().any(|s| s.skipped.is_none()) {
+        // Пустая проверка отдельных записей в журнал не пишется: иначе она считалась бы «последним поиском»
+        // и убирала из «Новых» то, что нашёл обычный.
+        let quiet = options.own_only && ok && report.added() == 0 && report.updated() == 0;
+        if !quiet && report.sources.iter().any(|s| s.skipped.is_none()) {
             self.repo.log_run(ok, report.added() as i64, report.updated() as i64, &report.summary());
         }
         report
     }
 
-    async fn fetch(&self, key: &str) -> Result<FetchResult, SearchError> {
+    async fn fetch(&self, key: &str, plan: Option<&Plan>) -> Result<FetchResult, SearchError> {
         let cursor = self.repo.source_cursor(key);
-        let s = &self.settings;
+        let mut s = self.settings.clone();
+        if let Some(p) = plan {
+            match key {
+                cfg::RSS => s.rss.feeds = p.items.clone(),
+                cfg::TELEGRAM => s.telegram.channels = p.items.clone(),
+                _ => s.vk.communities = p.items.clone(),
+            }
+        }
         match key {
             cfg::RSS => {
                 let http = self.http("RSS-ленты", 2.0, 5.max(s.rss.feeds.len() * 2), 4, 20.0);

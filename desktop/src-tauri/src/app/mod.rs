@@ -128,6 +128,8 @@ pub struct Env {
     /// Через сколько после открытия записи запустить автопоиск (если он включён). `None` — не запускать при открытии
     /// (тесты: иначе фоновый поиск забирал бы заготовленные ответы транспорта).
     pub startup_search: Option<std::time::Duration>,
+    /// Питание компьютера: в режиме экономии энергии автопоиск и проверка обновлений идут реже (ADR-116).
+    pub power: Arc<dyn Fn() -> system::PowerState + Send + Sync>,
 }
 
 impl Env {
@@ -137,6 +139,11 @@ impl Env {
 
     pub fn device_prefs(&self) -> DevicePrefs {
         self.device.lock().unwrap().value.clone()
+    }
+
+    /// Идёт ли экономия энергии: режим включён в системе или заряд ниже порога из настроек.
+    pub fn energy_saving(&self) -> bool {
+        (self.power)().energy_saving(self.device_prefs().light_mode_threshold)
     }
 
     /// Изменить настройки устройства и сообщить интерфейсу.
@@ -246,6 +253,7 @@ pub mod testing {
             can_update,
             sleeper: crate::search::http::no_sleep(),
             startup_search: None,
+            power: Arc::new(system::PowerState::default),
         });
         Fixture { dir, env, events, opener, transport }
     }

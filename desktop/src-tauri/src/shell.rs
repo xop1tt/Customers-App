@@ -139,6 +139,7 @@ pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
         // Поиск лидов при открытии программы: через несколько секунд, чтобы сначала открылось окно и база.
         // Приёмочные сценарии (cfg e2e) сами запускают поиск и сверяют лиды с эталоном — фоновый поиск им мешает.
         startup_search: if cfg!(e2e) { None } else { Some(std::time::Duration::from_secs(8)) },
+        power: Arc::new(crate::app::system::power_state),
     }))
 }
 

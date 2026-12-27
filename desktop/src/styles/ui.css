@@ -171,6 +171,14 @@
 .chip button { display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 3px; background: transparent; color: var(--text-3); }
 .chip button:hover { background: var(--bg-active); color: var(--text); }
 
+.srclist { display: flex; flex-direction: column; width: 100%; }
+.srclist li { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 0; border-top: 1px solid var(--line); }
+.srclist li:first-child { border-top: 0; }
+.srclist-text { flex: 1 1 auto; min-width: 0; }
+.srclist-name { font-weight: 500; }
+.srclist-date { font-size: var(--fs-sm); color: var(--text-3); margin-top: 1px; }
+.srclist .select { flex: none; }
+
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
 .tabs button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .tabs button:hover { color: var(--text); }

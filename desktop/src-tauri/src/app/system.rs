@@ -15,6 +15,13 @@ pub struct PowerState {
     pub charging: Option<bool>,
 }
 
+impl PowerState {
+    /// Включена экономия заряда или батарея без зарядки ниже порога (то же правило — `lib/powerPolicy.ts`).
+    pub fn energy_saving(&self, threshold: u32) -> bool {
+        self.system_saver || (self.charging != Some(true) && self.battery_percent.is_some_and(|p| u32::from(p) < threshold))
+    }
+}
+
 #[cfg(windows)]
 pub fn power_state() -> PowerState {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -106,6 +113,17 @@ impl Drop for KeepAwake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn energy_saving_follows_system_mode_and_battery() {
+        let battery = |p, charging| PowerState { system_saver: false, battery_percent: Some(p), charging };
+        assert!(PowerState { system_saver: true, ..Default::default() }.energy_saving(20));
+        assert!(battery(19, Some(false)).energy_saving(20));
+        assert!(battery(19, None).energy_saving(20));
+        assert!(!battery(20, Some(false)).energy_saving(20));
+        assert!(!battery(5, Some(true)).energy_saving(20), "на зарядке");
+        assert!(!PowerState::default().energy_saving(20), "стационарный компьютер");
+    }
 
     #[test]
     fn keep_awake_can_be_created_and_dropped() {
