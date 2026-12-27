@@ -8,7 +8,7 @@
 use crate::time::Timestamp;
 use crate::util::parse_date;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -382,6 +382,7 @@ impl<T: Prefs> PrefsFile<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn missing_or_broken_file_gives_defaults() {
