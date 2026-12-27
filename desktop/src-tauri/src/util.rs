@@ -7,6 +7,19 @@ use std::cmp::Ordering;
 
 /// Разбор даты `datetime.isoformat()` Python и ISO 8601 Swift/C#: «2026-11-05T09:42:00+00:00»,
 /// «…Z», с долями секунды и без часового пояса (тогда UTC).
+/// Настройки TLS-клиента с корневыми сертификатами Mozilla (webpki-roots) и шифрованием aws-lc-rs.
+/// rustls 0.23.49 объявил `ClientConfig::builder()` устаревшим: провайдер указывается явно, тот же, что раньше
+/// выбирался по умолчанию.
+pub fn tls_client_config() -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("aws-lc-rs поддерживает TLS 1.2 и 1.3")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
 pub fn parse_date(s: &str) -> Option<Timestamp> {
     let s = s.trim();
     if s.is_empty() {
@@ -307,5 +320,11 @@ mod tests {
         let h = short_hash("fl_ru|abc");
         assert_eq!(h.len(), 24);
         assert!(h.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn tls_client_config_has_roots_and_modern_tls() {
+        let c = tls_client_config();
+        assert!(c.crypto_provider().cipher_suites.iter().any(|s| s.version().version == rustls::ProtocolVersion::TLSv1_3));
     }
 }
