@@ -36,6 +36,8 @@ updates:
     ignore:
       - dependency-name: "@types/node"   # типы должны совпадать с Node 22 из CI
         update-types: ["version-update:semver-major"]
+      - dependency-name: "jsdom"   # vitest 5.1.2 не читает Blob из jsdom 31.3 (ADR-113); убрать вместе с закреплением в package.json
+        versions: ["31.3.x"]
     groups:
       npm-security: {applies-to: security-updates, patterns: ["*"]}
       tauri-js: {applies-to: version-updates, patterns: ["@tauri-apps/*"]}
