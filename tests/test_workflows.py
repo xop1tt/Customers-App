@@ -277,8 +277,10 @@ def test_ci_checks_cover_lint_lock_tests_and_desktop_build():
         assert needed in steps, needed
     names = [m["name"] for m in desktop["jobs"]["build"]["strategy"]["matrix"]["include"]]
     assert names == ["Windows x64"], "сборка macOS в PR убрана (ADR-114), её делает только release.yml"
-    # Код ядра под macOS всё равно компилируется и тестируется в каждом PR, меняющем ядро.
-    assert desktop["jobs"]["rust"]["strategy"]["matrix"]["os"] == ["ubuntu-24.04", "macos-15", "windows-latest"]
+    # Тесты ядра в PR — на Ubuntu и Windows; macOS проверяется только сборкой релиза (ADR-114).
+    assert desktop["jobs"]["rust"]["strategy"]["matrix"]["os"] == ["ubuntu-24.04", "windows-latest"]
+    release = load("release.yml")["jobs"]
+    assert "macos" in release and "universal-apple-darwin" in " ".join(s.get("run", "") for s in release["macos"]["steps"])
 
 
 def test_ci_checks_rust_dependencies_with_cargo_deny():
