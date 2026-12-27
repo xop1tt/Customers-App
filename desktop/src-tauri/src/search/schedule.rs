@@ -32,18 +32,28 @@ fn after(at: Timestamp, hours: f64) -> Timestamp {
 fn own_due_at(settings: &SearchSettings, key: &str, value: &str, hours: f64, checks: &Checks, last_success: Option<Timestamp>) -> Option<Timestamp> {
     match checks.get(value) {
         Some(c) => Some(after(c.at, if c.ok { hours } else { hours.min(MIN_ITEM_HOURS) })),
-        // Запись была до появления своих расписаний: её проверяли вместе с источником.
-        None if settings.added_at(key, value).is_none() => last_success.map(|at| after(at, hours)),
+        // Запись была до появления своих расписаний: её проверяли вместе с остальными.
+        None if settings.added_at(key, value).is_none() => group_last(checks, last_success).map(|at| after(at, hours)),
         None => None,
     }
 }
 
-fn group_due(settings: &SearchSettings, key: &str, checks: &Checks, last_success: Option<Timestamp>, now: Timestamp) -> bool {
-    let last = match checks.get(GROUP) {
+/// Последняя удачная общая проверка. Время успеха источника сдвигают и отдельные проверки, поэтому оно годится,
+/// только пока общей записи нет.
+fn group_last(checks: &Checks, last_success: Option<Timestamp>) -> Option<Timestamp> {
+    match checks.get(GROUP) {
         Some(c) => c.ok.then_some(c.at),
         None => last_success,
-    };
-    last.map(|at| now >= after(at, settings.interval_hours(key))).unwrap_or(true)
+    }
+}
+
+/// После сброса истории источника: всё, включая записи со своей частотой, пора проверить заново.
+pub fn forgotten(now: Timestamp) -> Checks {
+    Checks::from([(GROUP.to_string(), Check { at: now, ok: false })])
+}
+
+fn group_due(settings: &SearchSettings, key: &str, checks: &Checks, last_success: Option<Timestamp>, now: Timestamp) -> bool {
+    group_last(checks, last_success).map(|at| now >= after(at, settings.interval_hours(key))).unwrap_or(true)
 }
 
 /// Что запускает проверку.
@@ -185,6 +195,10 @@ mod tests {
         // время успеха источника сдвинулось на t0, но срок остальных прежний
         let p = plan(&s, TELEGRAM, Trigger::Auto, &c, Some(t0), t0 + hours(1));
         assert_eq!(names(&p), ["alpha", "gamma"]);
+        // alpha назначают неделю: отсчёт от общей проверки, а не от отдельной проверки beta
+        let s2 = settings(&[("beta", 2.0), ("alpha", 168.0)]);
+        c.insert("beta".into(), Check { at: t0 + hours(500), ok: true });
+        assert_eq!(next_own_due(&s2, TELEGRAM, &c, Some(t0), t0), before.map(|at| at + hours(168)));
         // источник ни разу не проверялся целиком: остальные тоже не ждут
         let mut c = Checks::new();
         let own = Plan { items: vec!["beta".into()], ..Default::default() };

@@ -137,6 +137,8 @@ impl Core {
     pub fn reset_source_memory(&self, source: &str) -> CmdResult<()> {
         let s = self.require()?;
         s.with_store(|st| st.reset_source_memory(source))?;
+        StoreRepo(s.store.clone()).save_item_checks(source, &schedule::forgotten(crate::time::now()));
+        s.search.lock().unwrap().reschedule.notify_one();
         self.env.emit("data-changed", Value::Null);
         Ok(())
     }
@@ -173,13 +175,19 @@ impl Core {
                 cancel,
             );
             engine.sleeper = core.env.sleeper.clone();
-            // При экономии энергии поиск не мешает компьютеру уснуть; началась посреди поиска — запрет снимается.
+            // При экономии энергии поиск не мешает компьютеру уснуть; началась или закончилась посреди поиска — запрет
+            // снимается или возвращается.
             let guard = Arc::new(Mutex::new((!core.env.energy_saving()).then(KeepAwake::new)));
             let progress = {
                 let (core, session, guard) = (core.clone(), session.clone(), guard.clone());
                 move |text: &str| {
-                    if core.env.energy_saving() {
-                        guard.lock().unwrap().take();
+                    {
+                        let mut awake = guard.lock().unwrap();
+                        if core.env.energy_saving() {
+                            awake.take();
+                        } else {
+                            awake.get_or_insert_with(KeepAwake::new);
+                        }
                     }
                     let mut st = session.search.lock().unwrap();
                     if st.running {
@@ -460,6 +468,9 @@ mod tests {
         core.run_search_for(&s, SearchOptions { force: false, only: None, own_only: true }, true);
         wait_finished(&core).await;
         assert_eq!(f.transport.urls().len(), 3);
+        // Сброс истории источника сбрасывает и сроки записей.
+        core.reset_source_memory("fl_ru").unwrap();
+        assert!(core.next_own_check(&s).is_some_and(|at| at <= crate::time::now()));
         // «Проверить сейчас» у источника — все записи.
         core.run_search(true, Some(HashSet::from(["fl_ru".to_string()])), true).unwrap();
         wait_finished(&core).await;
