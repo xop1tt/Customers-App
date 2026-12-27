@@ -1,5 +1,6 @@
 """Робот сортировки отчётов о сбоях (.github/scripts/crash_triage.py, ADR-107) на поддельном API GitHub."""
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -10,6 +11,7 @@ spec = importlib.util.spec_from_file_location("crash_triage", SCRIPT)
 ct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ct)
 
+PHONES = SCRIPT.parents[2] / "desktop" / "src-tauri" / "tests" / "fixtures" / "report_phones.json"
 FP = "0123456789ab"
 
 
@@ -151,7 +153,7 @@ def test_bot_issues_and_tracking_issues_are_skipped():
 
 @pytest.mark.parametrize("leak", [
     "anna.k@example.ru", "Bearer abcdefghijklmnop", "ghp_" + "A" * 30, ".".join(["eyJ" + "hbGciOiJIUzI1NiJ9", "eyJ" + "zdWIiOiIxMjM0NTY3ODkwIn0", "c2lnbmF0dXJl" + "c2ln"]),
-    "pass" + "word=hunter2x", "+7 (900) 123-45-67", "https://x.io/a?token=zzz123",
+    "pass" + "word=hunter2x", "+7 (900) 123-45-67", "9001234567", "https://x.io/a?token=zzz123",
 ])
 def test_tracking_summary_has_no_secrets_or_mentions(leak):
     gh = FakeGitHub()
@@ -161,6 +163,17 @@ def test_tracking_summary_has_no_secrets_or_mentions(leak):
     secret = leak.split("=")[-1] if "=" in leak else leak
     assert secret not in t["body"]
     assert "@maksim" not in t["body"]
+
+
+def test_phone_rules_match_the_app():
+    """Примеры общие с тестом ядра `reports::phones_are_redacted_and_debug_numbers_stay`."""
+    cases = json.loads(PHONES.read_text(encoding="utf-8"))
+    for phone in cases["redacted"]:
+        assert ct.redact(phone) == "<телефон>", phone
+        for around in cases["around"]:
+            assert ct.redact(around.replace("{}", phone)) == around.replace("{}", "<телефон>")
+    for text in cases["kept"]:
+        assert ct.redact(text) == text
 
 
 def test_summary_cannot_break_out_of_code_block():

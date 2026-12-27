@@ -39,15 +39,45 @@ SECRETS = [
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "<токен>"),
     (re.compile(r"(?i)\b(password|passwd|pwd|пароль|token|secret|api[_-]?key|access[_-]?key|authorization)([\"']?\s*[:=]\s*)[\"']?[^\s\"',;}]+"), r"\1\2<скрыто>"),
     (re.compile(r"(https?://[^\s?#]+)[?#]\S*"), r"\1?…"),
-    (re.compile(r"\+\d[\d\s()-]{9,}\d"), "<телефон>"),
     (re.compile(r"@(?=[A-Za-z0-9-])"), "@​"),  # не упоминать людей из сводки
 ]
+
+
+# Телефоны: те же правила, что в приложении (reports::redact_phones), общие примеры для тестов —
+# desktop/src-tauri/tests/fixtures/report_phones.json. Даты, версии, адреса памяти, хеши и UUID остаются.
+PHONE = re.compile(
+    r"(?P<keep>"
+    r"\b(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?)?\b"
+    r"|\b20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[-_]?(?:[01]\d|2[0-3])[0-5]\d[0-5]\d\b"
+    r"|\b0x[0-9a-fA-F]+\b"
+    r"|\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b"
+    r"|(?:Отпечаток сбоя|customers-crash): [0-9a-f]{12}\b"
+    r")|(?P<hex>\bh?[0-9a-fA-F]{16,}\b)"
+    r"|(?:\+[^\S\r\n]?)?\(?\d(?:(?:[^\S\r\n]|[().\-\u2010-\u2015\u2212]){0,4}\d){6,}"
+)
+LOCAL_PHONE = re.compile(r"(?:^|\D)\d{3}[-\u2010-\u2015]\d\d[-\u2010-\u2015]\d\d(?:\D|$)")
+
+
+def looks_like_phone(s: str) -> bool:
+    if s.startswith("+"):
+        return True
+    if all(c.isdecimal() or c == "." for c in s) and "0" in s.split("."):
+        return False  # версия или дробь
+    return sum(c.isdecimal() for c in s) >= 10 or (len(s) >= 11 and "." not in s) or bool(LOCAL_PHONE.search(s))
+
+
+def hide_phone(m: re.Match[str]) -> str:
+    s = m[0]
+    if m["keep"]:
+        return s
+    phone = not re.search(r"[A-Za-z]", s) if m["hex"] else looks_like_phone(s)
+    return "<телефон>" if phone else s
 
 
 def redact(text: str) -> str:
     for pattern, repl in SECRETS:
         text = pattern.sub(repl, text)
-    return text
+    return PHONE.sub(hide_phone, text)
 
 
 def fingerprint_of(body: str | None) -> str | None:
