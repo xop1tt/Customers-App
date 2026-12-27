@@ -473,6 +473,26 @@ def test_desktop_checks_only_what_changed(files, relevant, core, tmp_path):
     assert _run_changes("desktop.yml", files, tmp_path) == {"relevant": relevant, "core": core}
 
 
+@pytest.mark.parametrize(
+    "files,relevant",
+    [
+        (["supabase/migrations/1.sql"], "true"),
+        (["desktop/src/api/web/backend.ts"], "true"),
+        (["desktop/package.json"], "true"),          # веб-тесты на стенде зависят от jsdom и vitest (ADR-113)
+        (["desktop/package-lock.json"], "true"),
+        (["desktop/src/app/App.tsx"], "false"),
+        (["docs/ci.md"], "false"),
+    ],
+)
+def test_cloud_runs_for_server_web_layer_and_npm_dependencies(files, relevant, tmp_path):
+    assert _run_changes("cloud.yml", files, tmp_path) == {"relevant": relevant}
+
+
+def test_cloud_push_paths_match_pull_request_filter():
+    paths = load("cloud.yml")[True]["push"]["paths"]
+    assert {"desktop/package.json", "desktop/package-lock.json"} <= set(paths)
+
+
 def test_core_jobs_need_core_changes_and_run_in_parallel():
     jobs = load("desktop.yml")["jobs"]
     for name in ("rust", "build"):
