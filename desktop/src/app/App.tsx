@@ -121,7 +121,6 @@ export function App() {
         const input = document.querySelector<HTMLInputElement>(".topbar-search input");
         if (input) { e.preventDefault(); input.focus(); input.select(); }
       } else if (e.key.toLowerCase() === "k" && !e.shiftKey && st.phase === "ready") {
-        // ⇧⌘K занято пунктом меню «Отметить все как просмотренные».
         e.preventDefault();
         toggleQuick();
       } else if (e.key.toLowerCase() === "b" && st.phase === "ready") {

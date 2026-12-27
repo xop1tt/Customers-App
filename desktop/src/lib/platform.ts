@@ -6,14 +6,14 @@ import { isTauri, isWeb } from "../api/backend";
 export const WEB_DOWNLOAD = "web-download:";
 
 export async function pickFolder(title: string, defaultPath?: string): Promise<string | null> {
-  if (!isTauri) return "/Users/demo/Documents/Customers";
+  if (!isTauri) return "C:\\Users\\demo\\Documents\\Customers";
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await open({ directory: true, multiple: false, title, defaultPath });
   return typeof r === "string" ? r : null;
 }
 
 export async function pickFile(title: string, extensions?: string[]): Promise<string | null> {
-  if (!isTauri) return "/Users/demo/Documents/exclusions.csv";
+  if (!isTauri) return "C:\\Users\\demo\\Documents\\exclusions.csv";
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await open({ multiple: false, directory: false, title, filters: extensions ? [{ name: "Файлы", extensions }] : undefined });
   return typeof r === "string" ? r : null;
@@ -21,7 +21,7 @@ export async function pickFile(title: string, extensions?: string[]): Promise<st
 
 export async function pickSavePath(title: string, defaultName: string, extension: string): Promise<string | null> {
   if (isWeb) return `${WEB_DOWNLOAD}${defaultName}`;
-  if (!isTauri) return `/Users/demo/Documents/${defaultName}`;
+  if (!isTauri) return `C:\\Users\\demo\\Documents\\${defaultName}`;
   const { save } = await import("@tauri-apps/plugin-dialog");
   const r = await save({ title, defaultPath: defaultName, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
   return r ?? null;

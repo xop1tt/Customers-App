@@ -682,7 +682,7 @@ button.pick-row:hover { background: var(--bg-hover); }
 .merge-opt + .merge-opt { margin-top: 6px; }
 .merge-opt input { margin-top: 3px; accent-color: var(--accent-ctl); }
 
-/* Быстрый поиск Ctrl/Cmd+K (G5) */
+/* Быстрый поиск Ctrl+K (G5) */
 .dialog.quick { align-self: flex-start; margin-top: 12vh; max-height: 70vh; }
 .dialog.quick .dialog-head { display: none; }
 .dialog.quick .dialog-body { padding: 0; display: flex; flex-direction: column; min-height: 0; }
