@@ -276,11 +276,9 @@ def test_ci_checks_cover_lint_lock_tests_and_desktop_build():
     for needed in ("cargo fmt", "cargo clippy", "cargo metadata", "--locked", "npm ci", "npm run typecheck", "npm test", "cargo test", "npx tauri build"):
         assert needed in steps, needed
     names = [m["name"] for m in desktop["jobs"]["build"]["strategy"]["matrix"]["include"]]
-    assert names == ["Windows x64"], "сборка macOS в PR убрана (ADR-114), её делает только release.yml"
-    # Тесты ядра в PR — на Ubuntu и Windows; macOS проверяется только сборкой релиза (ADR-114).
+    assert names == ["Windows x64"], "приложение выпускается только для Windows (ADR-115)"
+    # Тесты ядра — на Windows и на Ubuntu (Linux только для разработки и тестов, не выпускается).
     assert desktop["jobs"]["rust"]["strategy"]["matrix"]["os"] == ["ubuntu-24.04", "windows-latest"]
-    release = load("release.yml")["jobs"]
-    assert "macos" in release and "universal-apple-darwin" in " ".join(s.get("run", "") for s in release["macos"]["steps"])
 
 
 def test_ci_checks_rust_dependencies_with_cargo_deny():
@@ -326,7 +324,7 @@ def test_stable_release_ignores_beta_tags_and_waits_for_approval():
     wf = load("release.yml")
     assert wf[True]["push"]["tags"] == ["v*", "!v*-*"]
     assert wf["jobs"]["publish"]["environment"] == "production"
-    for job in ("macos", "windows"):
+    for job in ("windows",):
         text = str(wf["jobs"][job])
         assert "--features beta" not in text and "tauri.beta.conf.json" not in text, f"{job}: Stable собирается как Beta"
 
@@ -336,9 +334,11 @@ def test_release_is_only_build_and_installers_published_from_main():
     # Защита «только из main» осталась в задаче publish (она после сборок и ждёт подтверждения).
     wf = load("release.yml")
     jobs = wf["jobs"]
-    assert set(jobs) == {"macos", "windows", "publish"}
-    assert set(jobs["publish"]["needs"]) == {"macos", "windows"}
-    for job in ("macos", "windows"):
+    # Только Windows (ADR-115): сборки macOS в релизе нет.
+    assert set(jobs) == {"windows", "publish"}
+    assert set(jobs["publish"]["needs"]) == {"windows"}
+    assert "macos" not in (WF / "release.yml").read_text(encoding="utf-8").lower()
+    for job in ("windows",):
         text = str(jobs[job])
         assert "npm test" not in text and "cargo test" not in text and "release-check" not in text and "needs" not in jobs[job]
     publish = " ".join(s.get("run", "") for s in jobs["publish"]["steps"])
@@ -462,7 +462,7 @@ def _run_changes(name, files, tmp_path):
 @pytest.mark.parametrize(
     "files,relevant,core",
     [
-        (["desktop/src/app/App.tsx"], "true", "false"),           # только интерфейс: ядро и сборки macOS/Windows не нужны
+        (["desktop/src/app/App.tsx"], "true", "false"),           # только интерфейс: ядро и сборка Windows не нужны
         (["desktop/package-lock.json"], "true", "false"),
         (["desktop/src-tauri/src/lib.rs"], "true", "true"),
         (["desktop/src-tauri/Cargo.lock"], "true", "true"),

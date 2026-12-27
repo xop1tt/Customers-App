@@ -209,7 +209,7 @@ export interface AccountPrefs {
 
 export interface BootInfo {
   version: string;
-  platform: "windows" | "macos" | "linux";
+  platform: "windows" | "linux";
   cloudAvailable: boolean;
   session: SessionInfo | null;
   device: DevicePrefs;

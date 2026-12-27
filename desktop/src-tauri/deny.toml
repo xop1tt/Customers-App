@@ -2,10 +2,8 @@
 # Документ: docs/SECURITY_MODEL.md, раздел «Зависимости».
 
 [graph]
-# Приложение выпускается только для macOS и Windows: зависимости Linux (GTK, D-Bus) в установщики не попадают.
+# Приложение выпускается только для Windows (ADR-115): зависимости Linux (GTK, D-Bus) и macOS в установщик не попадают.
 targets = [
-  "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
   "x86_64-pc-windows-msvc",
 ]
 all-features = false

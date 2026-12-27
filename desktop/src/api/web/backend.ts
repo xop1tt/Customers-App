@@ -34,7 +34,7 @@ function emit(event: string, payload: unknown = null) {
 }
 
 export const VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "web";
-const UNAVAILABLE = "В веб-версии это недоступно: функция работает в приложении для macOS и Windows.";
+const UNAVAILABLE = "В веб-версии это недоступно: функция работает в приложении для Windows.";
 
 // ---------------------------------------------------------------- хранилище браузера
 
@@ -78,7 +78,7 @@ const activeKey = (user: string) => `customers.web.workspace.${user}`;
 
 function platform(): BootInfo["platform"] {
   const p = typeof navigator === "undefined" ? "" : `${navigator.platform} ${navigator.userAgent}`.toLowerCase();
-  return p.includes("win") ? "windows" : p.includes("mac") ? "macos" : "linux";
+  return p.includes("win") ? "windows" : "linux";
 }
 
 let avatar: { user: string; data: string | null } | null = null;

@@ -86,7 +86,7 @@ export const EN: Record<string, string> = {
   "Как в системе": "Same as system",
   "Тёмная": "Dark",
   "Светлая": "Light",
-  "«Как в системе» следует за светлой или тёмной темой macOS и Windows.": "“Same as system” follows the light or dark theme of macOS and Windows.",
+  "«Как в системе» следует за светлой или тёмной темой Windows.": "“Same as system” follows the light or dark theme of Windows.",
   "Для «Как в системе» берётся язык системы: русский или английский.": "“Same as system” uses the system language: Russian or English.",
   "+A выбрать всё": "+A select all",
   "лид": "lead",

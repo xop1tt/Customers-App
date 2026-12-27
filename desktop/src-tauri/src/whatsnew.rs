@@ -1,7 +1,6 @@
 //! «Что нового?»: превращает описание релиза (то, что разработчик пишет для себя) в короткий список полезных
 //! пользователю изменений для одной платформы, и решает, когда показывать экран после обновления.
 
-use crate::updates::Platform;
 use crate::util::AppVersion;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -208,16 +207,13 @@ fn is_technical(low: &str) -> bool {
     TECHNICAL.iter().any(|m| low.contains(m))
 }
 
-/// Платформа, о которой говорит только этот текст; None, если не названа или названы обе.
-fn only(low: &str) -> Option<Platform> {
+/// Текст говорит только о macOS: такие пункты прежних релизов к Windows-версии не относятся (ADR-115).
+/// Пункт, где названы обе системы или ни одна, остаётся.
+fn only_mac(low: &str) -> bool {
     let padded = format!(" {low} ");
     let mac = ["macos", "mac os", " mac ", "dock", "связк", "liquid glass", "строк меню", "строке меню", "dmg"].iter().any(|k| padded.contains(k));
     let win = ["windows", "винд", "winui", "трей", "проводник"].iter().any(|k| low.contains(k));
-    match (mac, win) {
-        (true, false) => Some(Platform::MacOs),
-        (false, true) => Some(Platform::Windows),
-        _ => None,
-    }
+    mac && !win
 }
 
 fn topic_of(low: &str) -> Topic {
@@ -293,12 +289,12 @@ fn preview_for(topic: Topic, items: &[String]) -> Option<Preview> {
 }
 
 /// Список полезных пользователю изменений из описания релиза: без README, вики, рефакторинга, CI, ссылок на GitHub
-/// и изменений другой платформы, со сгруппированными и переформулированными пунктами.
-pub fn build(markdown: &str, platform: Platform) -> Vec<Feature> {
+/// и изменений только для macOS, со сгруппированными и переформулированными пунктами.
+pub fn build(markdown: &str) -> Vec<Feature> {
     let mut by_topic: HashMap<Topic, Vec<String>> = HashMap::new();
     let mut seen = HashSet::new();
     let mut section_ok = true;
-    let mut section_platform = None;
+    let mut section_mac = false;
     let mut section_title = String::new();
 
     let text = markdown.replace("\r\n", "\n").replace('\r', "\n");
@@ -310,17 +306,17 @@ pub fn build(markdown: &str, platform: Platform) -> Vec<Feature> {
         if trimmed.starts_with('#') {
             let head = clean(trimmed.trim_start_matches(['#', ' '])).to_lowercase();
             section_ok = !is_service_section(&head);
-            section_platform = only(&head);
+            section_mac = only_mac(&head);
             section_title = head;
             continue;
         }
         let Some(item) = (if section_ok { bullet(trimmed) } else { None }) else { continue };
         let low = fold(&format!("{section_title} {}", item.full));
-        // Чужая платформа: либо заголовок раздела, либо сам пункт говорят только о ней.
-        if let Some(p) = only(&item.full.to_lowercase()).or(section_platform) {
-            if p != platform {
-                continue;
-            }
+        // Только macOS: либо сам пункт, либо (если пункт систему не называет) заголовок раздела говорят только о ней.
+        let item_low = item.full.to_lowercase();
+        let names_windows = ["windows", "винд", "winui", "трей", "проводник"].iter().any(|k| item_low.contains(k));
+        if only_mac(&item_low) || (section_mac && !names_windows) {
+            continue;
         }
         if is_technical(&fold(&item.full)) {
             continue;
@@ -423,31 +419,23 @@ mod tests {
     fn texts(f: &[Feature]) -> Vec<String> {
         f.iter().flat_map(|x| x.items.clone()).collect()
     }
-    fn mac(md: &str) -> Vec<Feature> {
-        build(md, Platform::MacOs)
-    }
     fn win(md: &str) -> Vec<Feature> {
-        build(md, Platform::Windows)
+        build(md)
     }
 
     #[test]
     fn technical_and_service_lines_are_dropped() {
         let md = "## Что изменилось\n- Обновили README и вики\n- Рефакторинг модуля поиска\n- Исправили тесты CI\n- Bump pillow from 12 to 13 by @dependabot in https://github.com/x/y/pull/42\n- Новое окно настроек с поиском по разделам\n\n**Full Changelog**: https://github.com/x/y/compare/v1...v2";
-        let items = texts(&mac(md));
+        let items = texts(&win(md));
         assert_eq!(items, ["Новое окно настроек с поиском по разделам"]);
         assert!(!items.join("").contains("github"));
     }
 
     #[test]
-    fn other_platform_changes_are_hidden() {
+    fn mac_only_changes_are_hidden() {
         let md = "- Windows: значок в области уведомлений\n- macOS: боковая панель выезжает при наведении\n- Общий поиск стал быстрее\n- Мастер на Windows и macOS спрашивает регион";
-        let (m, w) = (texts(&mac(md)), texts(&win(md)));
-        assert!(!m.iter().any(|i| i.to_lowercase().contains("значок в области")));
-        assert!(
-            m.iter().any(|i| i.contains("боковая панель"))
-                && m.iter().any(|i| i.contains("Общий поиск"))
-                && m.iter().any(|i| i.contains("Мастер на Windows и macOS"))
-        );
+        let w = texts(&win(md));
+        assert!(w.iter().any(|i| i.contains("Общий поиск")));
         assert!(
             w.iter().any(|i| i.contains("значок в области"))
                 && !w.iter().any(|i| i.contains("боковая панель"))
@@ -457,22 +445,21 @@ mod tests {
 
     #[test]
     fn platform_section_heading_scopes_its_bullets() {
-        let md = "## Windows\n- Адаптивная сетка карточек\n## macOS\n- Новая иконка в строке меню";
-        assert_eq!(texts(&mac(md)), ["Новая иконка в строке меню"]);
+        let md = "## Windows\n- Адаптивная сетка карточек\n## macOS\n- Новая иконка в строке меню\n- Быстрее открывается окно";
         assert_eq!(texts(&win(md)), ["Адаптивная сетка карточек"]);
     }
 
     #[test]
     fn installation_sections_are_service_information() {
         let md = "## Изменилось\n- Облегчённый режим при низком заряде\n## Установка\n- Скачайте Customers-v1.dmg и перетащите в Программы";
-        let items = texts(&mac(md));
+        let items = texts(&win(md));
         assert_eq!(items.len(), 1);
         assert!(items[0].contains("Облегчённый"));
     }
 
     #[test]
     fn bold_lead_becomes_short_phrase_without_markup() {
-        let f = mac("- **Исключения.** Одно поле для домена, телефона и почты, формат определяется сам. Старые правила сохранены.");
+        let f = win("- **Исключения.** Одно поле для домена, телефона и почты, формат определяется сам. Старые правила сохранены.");
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].items, ["Одно поле для домена, телефона и почты, формат определяется сам"]);
         assert!(!f[0].items[0].contains('*'));
@@ -480,7 +467,7 @@ mod tests {
 
     #[test]
     fn bold_word_inside_sentence_keeps_whole_phrase() {
-        let items = texts(&mac("- **Быстрее** запуск приложения\n- **Окно.** Новое окно настроек"));
+        let items = texts(&win("- **Быстрее** запуск приложения\n- **Окно.** Новое окно настроек"));
         assert!(items.contains(&"Быстрее запуск приложения".to_string()), "{items:?}");
         assert!(items.contains(&"Новое окно настроек".to_string()), "{items:?}");
     }
@@ -488,7 +475,7 @@ mod tests {
     #[test]
     fn related_changes_are_grouped_under_one_topic() {
         let md = "- Адаптивное расположение элементов\n- Обновлённое окно настроек\n- Улучшенное поведение боковых панелей\n- Поиск по категориям OpenStreetMap стал богаче";
-        let features = mac(md);
+        let features = win(md);
         let ui = features.iter().find(|f| f.topic == Topic::Interface).unwrap();
         assert_eq!(ui.items.len(), 3);
         assert_eq!(ui.title, "Улучшили и доработали интерфейс");
@@ -501,7 +488,7 @@ mod tests {
         for i in 1..=9 {
             md += &format!("- Окно {i} стало удобнее\n");
         }
-        let features = mac(&md);
+        let features = win(&md);
         assert_eq!(features.iter().map(|f| f.topic).collect::<Vec<_>>(), [Topic::Interface, Topic::Power]);
         assert_eq!(features[0].items.len(), MAX_ITEMS_PER_TOPIC);
     }
@@ -509,14 +496,14 @@ mod tests {
     #[test]
     fn duplicates_are_merged_and_long_text_is_shortened() {
         let long = "очень длинное описание ".repeat(20);
-        let items = texts(&mac(&format!("- Поиск стал быстрее\n- поиск стал быстрее\n- {long}")));
+        let items = texts(&win(&format!("- Поиск стал быстрее\n- поиск стал быстрее\n- {long}")));
         assert_eq!(items.iter().filter(|i| i.to_lowercase() == "поиск стал быстрее").count(), 1);
         assert!(items.iter().all(|i| i.chars().count() <= MAX_ITEM_LENGTH + 1));
     }
 
     #[test]
     fn preview_matches_what_the_feature_does() {
-        let p = |line: &str| mac(&format!("- {line}")).first().and_then(|f| f.preview);
+        let p = |line: &str| win(&format!("- {line}")).first().and_then(|f| f.preview);
         assert_eq!(p("Одно поле для исключений"), Some(Preview::Exclusions));
         assert_eq!(p("Облегчённый режим при низком заряде"), Some(Preview::Power));
         assert_eq!(p("Больше категорий организаций на карте"), Some(Preview::Categories));
@@ -526,14 +513,14 @@ mod tests {
 
     #[test]
     fn empty_or_only_technical_notes_give_nothing() {
-        assert!(mac("").is_empty());
+        assert!(win("").is_empty());
         assert!(win("- Обновили wiki\n- Рефакторинг").is_empty());
     }
 
     #[test]
     fn auto_generated_github_notes_are_cleaned() {
         let md = "## What's Changed\n* Новая кнопка обновления с прогрессом by @xop1tt in https://github.com/xop1tt/Customers-App/pull/63\n**Full Changelog**: https://github.com/xop1tt/Customers-App/compare/v1.0.9...v1.1.0";
-        assert_eq!(texts(&mac(md)), ["Новая кнопка обновления с прогрессом"]);
+        assert_eq!(texts(&win(md)), ["Новая кнопка обновления с прогрессом"]);
     }
 
     fn v(s: &str) -> AppVersion {

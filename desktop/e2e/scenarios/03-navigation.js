@@ -36,9 +36,8 @@
     }
   });
 
-  scenario("quick-search", "Быстрый поиск (Ctrl/⌘+K) открывается и закрывается", async () => {
-    const mac = /Mac/i.test(navigator.platform);
-    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: !mac, metaKey: mac, bubbles: true }));
+  scenario("quick-search", "Быстрый поиск (Ctrl+K) открывается и закрывается", async () => {
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
     await waitFor(() => $(".quick, .quick-search, [role=dialog][aria-label*='поиск' i]"), `окно быстрого поиска. На экране: ${dom()}`);
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await sleep(200);

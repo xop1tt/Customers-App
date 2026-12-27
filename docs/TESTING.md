@@ -15,7 +15,7 @@
 | Frontend | компоненты и состояние | Vitest + Testing Library | `npm test` |
 | UI | раскладка при размерах окна и масштабах | `scripts/screenshots.cjs` на демо-интерфейсе (сравнение снимков — позже) | `npm run shots` |
 | E2E | сценарии на настоящем ядре и стенде Supabase | `src-tauri/tests/stack.rs` (Scenario Runner удалён вместе с Beta, ADR-034) | CI `cloud.yml` |
-| Build | сборка Windows x64 в PR (`desktop.yml`); macOS universal и Windows с установщиком — в релизе (`release.yml`, ADR-114) | `desktop.yml`, `release.yml` | CI |
+| Build | сборка Windows x64 в PR (`desktop.yml`) и установщик в релизе (`release.yml`); macOS не выпускается (ADR-115) | `desktop.yml`, `release.yml` | CI |
 | Security | идентичность приложения, release-check, RLS-тесты стенда, CodeQL, dependency review | `identity::`, `tests/test_release_check.py`, `supabase/tests`, `codeql.yml` | `npm run test:core`, `npm run release:check`, CI |
 | Regression | весь набор выше на каждом PR | `Desktop gate`, `Cloud gate`, `test`, `review`, `Analyze` | CI |
 
@@ -26,9 +26,9 @@
 
 | Тест | Проверяет |
 |---|---|
-| `identity::tests::*` (3) | идентификатор, имя, схема ссылок, сервис Связки ключей, энтропия DPAPI и папки — как у прежних версий; идентификатор совпадает с `tauri.conf.json`; запуск с чужим идентификатором останавливается |
-| `paths::tests::standard_folders_match_previous_versions` | папки данных и журналов прежние на macOS, Windows и Linux |
-| `secrets::tests::secrets_keep_previous_names` | прежние имя Связки ключей и энтропия DPAPI |
+| `identity::tests::*` (3) | идентификатор, имя, схема ссылок, энтропия DPAPI и папки — как у прежних версий; идентификатор совпадает с `tauri.conf.json`; запуск с чужим идентификатором останавливается |
+| `paths::tests::standard_folders_match_previous_versions` | папки данных и журналов прежние на Windows и Linux |
+| `secrets::tests::secrets_keep_previous_names` | прежняя энтропия DPAPI, хранилище секретов читает записанное |
 | `cloud::config::tests::links_from_emails_return_to_the_app` | ссылки из писем ведут в приложение (`leadgenerator://`) |
 | `reports::tests::crash_reports_of_old_beta_are_not_ours` | отчёты о сбоях старой Customers Beta не попадают в отчёты приложения |
 | `updates::tests::never_picks_old_beta_installers` | файлы старых Beta-сборок не устанавливаются, даже если оказались в релизе |
@@ -85,7 +85,7 @@ VS Code (`.vscode/`): задача «Живой просмотр + подска�
 
 | Тест (ADR-089) | Проверяет |
 |---|---|
-| `src/app/globalSearch.test.tsx` | поиск в заголовке окна по центру без названия; кнопки окна Windows справа, macOS слева; на экране входа поля нет |
+| `src/app/globalSearch.test.tsx` | поиск в заголовке окна по центру без названия; кнопки окна Windows справа, «светофора» macOS нет; на экране входа поля нет |
 | `src/app/rail.test.tsx` | «Чат» — кнопка над «Ai», окно открывается и сворачивается повторным кликом, раздел не меняется |
 | `src/app/crm/workspacePanel.test.tsx` | панель закрывается при смене раздела |
 | `src/app/team/team.test.tsx` | уведомления всплывают у колокольчика; «Открыть чат» открывает окно чата |
@@ -178,7 +178,7 @@ VS Code (`.vscode/`): задача «Живой просмотр + подска�
 
 ## 3j. Приёмочные проверки приложения (E2E)
 
-Сценарии внутри окна настоящего приложения на Windows (macOS в CI убран, ADR-114), сверка с эталонами `desktop/e2e/golden`; матрица
+Сценарии внутри окна настоящего приложения на Windows (ADR-115), сверка с эталонами `desktop/e2e/golden`; матрица
 «функция → проверка», способ и запуск — в `docs/E2E.md`. Workflow `e2e.yml`, итог **E2E gate**.
 
 | Тест | Что проверяет |

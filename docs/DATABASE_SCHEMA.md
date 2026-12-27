@@ -8,7 +8,7 @@ Workspace). Разделы «Текущая» описывают то, что р
 ## 1. Текущая локальная схема (генератор лидов)
 
 Файл: `<папка данных>/users/<учётная запись>/leads.db` (или путь, выбранный пользователем), шифрование SQLCipher,
-ключ в Связке ключей (macOS) / DPAPI (Windows). Схема — `desktop/src-tauri/src/store.rs`, `kv.schema_version = 2`.
+ключ в DPAPI (Windows). Схема — `desktop/src-tauri/src/store.rs`, `kv.schema_version = 2`.
 
 | Таблица | Назначение | Ключ |
 |---|---|---|

@@ -314,7 +314,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
   switch (cmd) {
     case "boot_info":
       return {
-        version: "1.1.0", platform: demo.get("platform") === "windows" ? "windows" : "macos", cloudAvailable: true,
+        version: "1.1.0", platform: "windows", cloudAvailable: true,
         session: signedIn ? session() : null, device, error: null,
       } satisfies BootInfo;
     case "cloud_sign_in":
@@ -527,7 +527,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     case "whats_new":
       return demo.has("whatsnew")
         ? { show: true, version: "1.1.0", title: "Customers 1.1.0", page: null, notes: "", features: [
-            { topic: "interface", title: "Интерфейс", items: ["Единый интерфейс Flat Dark на macOS и Windows", "Панель настроек с поиском"], preview: "settings" },
+            { topic: "interface", title: "Интерфейс", items: ["Единый интерфейс Flat Dark на Windows", "Панель настроек с поиском"], preview: "settings" },
             { topic: "search", title: "Поиск", items: ["Источники проверяются по своим интервалам"], preview: null },
           ] }
         : { show: false };

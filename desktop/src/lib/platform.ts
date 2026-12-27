@@ -44,5 +44,5 @@ export async function readText(): Promise<string> {
   return (await navigator.clipboard?.readText().catch(() => "")) ?? "";
 }
 
-export const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-export const modKey = () => (isMac() ? "⌘" : "Ctrl");
+/** Клавиша-модификатор сочетаний: приложение выпускается для Windows (ADR-115). */
+export const modKey = () => "Ctrl";

@@ -1,11 +1,11 @@
 name: Release
 
-# Один релиз для обеих систем. Создаётся пушем тега вида v1.0.0 или вручную (Actions → Release → Run workflow):
-# параллельно собираются приложение для macOS (универсальный dmg: Apple Silicon и Intel) и установщик для Windows,
-# оба из одного кода desktop/ (Tauri 2: Rust + React), затем одна задача создаёт GitHub Release и прикладывает файлы.
+# Релиз для Windows (приложение выпускается только для Windows, ADR-115). Создаётся пушем тега вида v1.0.0 или вручную
+# (Actions → Release → Run workflow): собирается установщик из desktop/ (Tauri 2: Rust + React), затем отдельная задача
+# создаёт GitHub Release и прикладывает файлы.
 # Здесь только сборка и установщики: тесты, release-check, проверка установщика и обязательные заметки убраны ради
 # скорости (ADR-068); их выполняет CI на каждом PR (desktop.yml). Заметки берутся из .github/release-notes/<тег>.md,
-# а если файла нет — GitHub собирает их сам. Если одна из сборок упала, релиз не создаётся.
+# а если файла нет — GitHub собирает их сам. Если сборка упала, релиз не создаётся.
 on:
   push:
     # Только теги из чисел: v1.2.0, v1.2.0.1. Теги с суффиксом (v1.3.0-beta.1) не собираются: Beta нет (ADR-034).
@@ -32,112 +32,7 @@ env:
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
-  # Сборки идут без прав на запись: токен не достаётся ни сборочным скриптам, ни установщику Inno Setup, ни чужим пакетам.
-  macos:
-    name: Build macOS app
-    runs-on: macos-15-intel # Intel-раннеры: у arm64-раннеров очередь (нехватка мощностей); универсальный dmg собирается и тут
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check the tag
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then echo "Неверный тег: $TAG. Нужен вид vX.Y.Z или vX.Y.Z.W, например v1.2.0" >&2; exit 1; fi
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - name: Rust targets (Apple Silicon and Intel)
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - name: Version from the tag
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: node scripts/set-version.cjs "${TAG#v}"
-      - run: npm ci --no-audit --no-fund
-
-      - name: Cache Cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            desktop/src-tauri/target
-          key: cargo-release-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
-          restore-keys: |
-            cargo-release-${{ runner.os }}-
-
-      # Постоянная подпись своим сертификатом (секреты MACOS_SIGN_P12 и MACOS_SIGN_PASSWORD,
-      # создаются скриптом scripts/make-macos-signing-certificate.sh). Без секретов — ad-hoc подпись.
-      - name: Signing certificate
-        env:
-          P12: ${{ secrets.MACOS_SIGN_P12 }}
-          P12_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
-        run: |
-          if [ -z "$P12" ]; then echo "Сертификат не задан: подпись ad-hoc"; exit 0; fi
-          KC="$RUNNER_TEMP/signing.keychain-db"
-          KC_PW="$(uuidgen)"
-          echo "$P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
-          security create-keychain -p "$KC_PW" "$KC"
-          security set-keychain-settings -lut 3600 "$KC"
-          security unlock-keychain -p "$KC_PW" "$KC"
-          security import "$RUNNER_TEMP/sign.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" >/dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm -f "$RUNNER_TEMP/sign.p12"
-          ID="$(security find-identity -p codesigning "$KC" | awk '/\)/ {print $2; exit}')"
-          if [ -z "$ID" ]; then echo "::warning::В сертификате нет ключа подписи кода"; exit 0; fi
-          echo "SIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
-          echo "SIGN_KEYCHAIN=$KC" >> "$GITHUB_ENV"
-
-      - name: Build app
-        env:
-          # Облако: адрес проекта и ПУБЛИЧНЫЙ ключ из переменных репозитория (не секретов).
-          # Не заданы — собирается версия только с локальными учётными записями.
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-          # Облачные диски: ID OAuth-приложений — переменные репозитория, секрет клиента Google — секрет.
-          GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-          DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
-          MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
-        run: npx tauri build --bundles app --target universal-apple-darwin
-
-      - name: Sign, check and pack
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          APP="$PWD/src-tauri/target/universal-apple-darwin/release/bundle/macos/Customers.app"
-          ID="${SIGN_IDENTITY:--}"
-          codesign --force --deep --sign "$ID" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$APP"
-          codesign --verify --deep --strict "$APP"
-          codesign -dr - "$APP" 2>&1 | sed 's/^/Требование подписи: /' || true
-          lipo -archs "$APP/Contents/MacOS/customers" | grep -q arm64
-          lipo -archs "$APP/Contents/MacOS/customers" | grep -q x86_64
-          plutil -extract CFBundleURLTypes xml1 -o - "$APP/Contents/Info.plist" | grep -q leadgenerator
-          mkdir -p "$PWD/out"
-          ./scripts/make-dmg.sh "$PWD/out/Customers-${TAG}-macOS.dmg" "$APP"
-          (cd out && shasum -a 256 "Customers-${TAG}-macOS.dmg" | tee "Customers-${TAG}-macOS.dmg.sha256")
-
-      - name: Upload macOS files
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-macos
-          path: |
-            desktop/out/Customers-v*-macOS.dmg
-            desktop/out/Customers-v*-macOS.dmg.sha256
-          if-no-files-found: error
-          retention-days: 14
-
+  # Сборка идёт без прав на запись: токен не достаётся ни сборочным скриптам, ни установщику Inno Setup, ни чужим пакетам.
   windows:
     name: Build Windows installer
     runs-on: windows-latest
@@ -223,10 +118,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Единственное место с правом записи: берёт готовые файлы обеих сборок и кладёт их в релиз. Код проекта здесь не выполняется.
+  # Единственное место с правом записи: берёт готовые файлы сборки и кладёт их в релиз. Код проекта здесь не выполняется.
   publish:
     name: Publish the release
-    needs: [macos, windows]
+    needs: [windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Публикация Stable ждёт ручного подтверждения, если в Settings → Environments у окружения production
@@ -255,7 +150,6 @@ jobs:
 
       - name: Download the files built in this run
         run: |
-          gh run download "${{ github.run_id }}" --name release-macos --dir files --repo "$GITHUB_REPOSITORY"
           gh run download "${{ github.run_id }}" --name release-windows --dir files --repo "$GITHUB_REPOSITORY"
           ls -l files
 

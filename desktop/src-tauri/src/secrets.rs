@@ -1,5 +1,5 @@
 //! Секреты (ключ шифрования базы, токены, запомненный вход) хранятся в защищённом хранилище ОС:
-//! в Связке ключей macOS и в файлах, зашифрованных Windows DPAPI. Имена секретов совпадают с теми,
+//! в файлах, зашифрованных Windows DPAPI. Имена секретов совпадают с теми,
 //! что использовали прежние версии приложения, поэтому после обновления всё продолжает работать.
 //! Секреты никогда не попадают в базу, настройки и журналы.
 
@@ -67,7 +67,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> AppResult<()> {
 }
 
 /// Секреты в файлах рядом с данными. Для платформ без своего защищённого хранилища (разработка на
-/// Linux); в релизных сборках для macOS и Windows не используется.
+/// Linux); в релизной сборке для Windows не используется.
 pub struct FileSecretStore {
     dir: PathBuf,
 }
@@ -93,48 +93,6 @@ impl SecretStore for FileSecretStore {
     fn delete(&self, name: &str) -> AppResult<()> {
         let _ = std::fs::remove_file(self.dir.join(file_name(name)));
         Ok(())
-    }
-}
-
-// ------------------------------------------------------------------ macOS: Связка ключей
-
-#[cfg(target_os = "macos")]
-pub struct KeychainSecretStore {
-    /// Сервис записей: прежний «LeadGenerator» (identity::APP), иначе приложение потеряло бы сохранённые ключи.
-    service: &'static str,
-}
-
-#[cfg(target_os = "macos")]
-impl KeychainSecretStore {
-    pub const SERVICE: &'static str = "LeadGenerator";
-    const NOT_FOUND: i32 = -25300; // errSecItemNotFound
-
-    pub fn new(service: &'static str) -> Self {
-        Self { service }
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl SecretStore for KeychainSecretStore {
-    fn get(&self, name: &str) -> AppResult<Option<String>> {
-        use security_framework::passwords::get_generic_password;
-        match get_generic_password(self.service, name) {
-            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-            Err(e) if e.code() == Self::NOT_FOUND => Ok(None),
-            Err(e) => Err(AppError::msg(format!("Нет доступа к Связке ключей: {e}"))),
-        }
-    }
-    fn set(&self, name: &str, value: &str) -> AppResult<()> {
-        use security_framework::passwords::set_generic_password;
-        set_generic_password(self.service, name, value.as_bytes()).map_err(|e| AppError::msg(format!("Не удалось сохранить в Связку ключей: {e}")))
-    }
-    fn delete(&self, name: &str) -> AppResult<()> {
-        use security_framework::passwords::delete_generic_password;
-        match delete_generic_password(self.service, name) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == Self::NOT_FOUND => Ok(()),
-            Err(e) => Err(AppError::msg(format!("Не удалось удалить из Связки ключей: {e}"))),
-        }
     }
 }
 
@@ -223,31 +181,23 @@ pub mod dpapi {
     }
 }
 
-/// Хранилище секретов этой платформы: Связка ключей «LeadGenerator» (macOS), DPAPI с прежней энтропией (Windows),
-/// файлы в папке данных (Linux, только разработка и тесты). `root` — папка данных приложения.
+/// Хранилище секретов этой платформы: DPAPI с прежней энтропией (Windows), файлы в папке данных (Linux, только
+/// разработка и тесты). `root` — папка данных приложения.
 pub fn platform_store(root: &Path) -> AppResult<Arc<dyn SecretStore>> {
-    let id = &crate::identity::APP;
-    #[cfg(target_os = "macos")]
-    {
-        let _ = root;
-        Ok(Arc::new(KeychainSecretStore::new(id.keychain_service)))
-    }
     #[cfg(windows)]
     {
-        Ok(Arc::new(dpapi::DpapiSecretStore::with_entropy(&root.join("secrets"), id.dpapi_entropy)?))
+        Ok(Arc::new(dpapi::DpapiSecretStore::with_entropy(&root.join("secrets"), crate::identity::APP.dpapi_entropy)?))
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(windows))]
     {
-        let _ = id;
         Ok(Arc::new(FileSecretStore::new(&root.join("secrets"))?))
     }
 }
 
 // ------------------------------------------------------------------ ключ шифрования базы
 
-/// Ключи шифрования локальных баз. На macOS один ключ на все базы пользователя ОС (`database.key`),
-/// на Windows — свой ключ для каждой учётной записи (`db.key.<имя>`). Формат ключа определяется по
-/// значению (см. `DbKey::from_secret`), поэтому ключи прежних версий открываются без преобразования.
+/// Ключи шифрования локальных баз: свой ключ для каждой учётной записи (`db.key.<имя>`). Формат ключа определяется
+/// по значению (см. `DbKey::from_secret`), поэтому ключи прежних версий открываются без преобразования.
 pub struct DatabaseKeys {
     store: Arc<dyn SecretStore>,
 }
@@ -258,11 +208,7 @@ impl DatabaseKeys {
     }
 
     pub fn secret_name(account: &str) -> String {
-        if cfg!(target_os = "macos") {
-            "database.key".to_string()
-        } else {
-            format!("db.key.{}", account.to_lowercase())
-        }
+        format!("db.key.{}", account.to_lowercase())
     }
 
     pub fn exists(&self, account: &str) -> bool {
@@ -285,11 +231,9 @@ impl DatabaseKeys {
         }
     }
 
-    /// Забыть ключ учётной записи (после удаления её данных). На macOS ключ общий и не удаляется.
+    /// Забыть ключ учётной записи (после удаления её данных).
     pub fn forget(&self, account: &str) {
-        if !cfg!(target_os = "macos") {
-            let _ = self.store.delete(&Self::secret_name(account));
-        }
+        let _ = self.store.delete(&Self::secret_name(account));
     }
 }
 
@@ -297,19 +241,14 @@ impl DatabaseKeys {
 mod tests {
     #[test]
     fn secrets_keep_previous_names() {
-        #[cfg(target_os = "macos")]
-        assert_eq!(crate::identity::APP.keychain_service, KeychainSecretStore::SERVICE);
         #[cfg(windows)]
         assert_eq!(crate::identity::APP.dpapi_entropy, dpapi::ENTROPY);
-        assert_eq!(crate::identity::APP.keychain_service, "LeadGenerator");
         // Файловое хранилище (Linux) и DPAPI (Windows) лежат в папке данных приложения.
         let dir = tempfile::tempdir().unwrap();
         let store = platform_store(&dir.path().join("s")).unwrap();
-        if cfg!(not(target_os = "macos")) {
-            store.set("probe", "1").unwrap();
-            assert_eq!(store.get("probe").unwrap().as_deref(), Some("1"));
-            store.delete("probe").unwrap();
-        }
+        store.set("probe", "1").unwrap();
+        assert_eq!(store.get("probe").unwrap().as_deref(), Some("1"));
+        store.delete("probe").unwrap();
     }
 
     use super::*;

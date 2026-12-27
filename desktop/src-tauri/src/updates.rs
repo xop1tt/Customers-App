@@ -13,35 +13,14 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 pub const REPOSITORY: &str = "xop1tt/Customers-App";
-/// Начало имён файлов снятых с выпуска Beta-сборок (Customers-Beta-v1.3.0-beta.1-macOS.dmg): их приложение не ставит.
+/// Начало имён файлов снятых с выпуска Beta-сборок (Customers-Beta-v1.3.0-beta.1-Windows-x64-Setup.exe): их приложение не ставит.
 pub const BETA_ASSET_PREFIX: &str = "Customers-Beta-";
 pub const RELEASES_PAGE: &str = "https://github.com/xop1tt/Customers-App/releases";
 pub const WIKI_PAGE: &str = "https://github.com/xop1tt/Customers-App/wiki";
 
+/// Приложение выпускается только для Windows (ADR-115).
 pub fn user_agent(version: &str) -> String {
-    format!("Customers/{version} ({})", Platform::current().label())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    MacOs,
-    Windows,
-}
-
-impl Platform {
-    pub fn current() -> Self {
-        if cfg!(windows) {
-            Platform::Windows
-        } else {
-            Platform::MacOs
-        }
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Platform::MacOs => "macOS",
-            Platform::Windows => "Windows",
-        }
-    }
+    format!("Customers/{version} (Windows)")
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,7 +29,6 @@ pub enum UpdateError {
     NoInstaller,
     NoChecksum,
     ChecksumMismatch,
-    WrongApp(String),
     CannotInstall(String),
     NotEnoughSpace(String),
     Network(String),
@@ -63,7 +41,6 @@ impl std::fmt::Display for UpdateError {
             UpdateError::NoInstaller => f.write_str("В релизе нет установщика для этой системы"),
             UpdateError::NoChecksum => f.write_str("В релизе нет контрольной суммы установщика, установка небезопасна"),
             UpdateError::ChecksumMismatch => f.write_str("Контрольная сумма скачанного файла не совпала: файл повреждён или подменён"),
-            UpdateError::WrongApp(why) => write!(f, "В установщике не то приложение: {why}"),
             UpdateError::CannotInstall(why) => write!(f, "Не удалось установить обновление: {why}"),
             UpdateError::NotEnoughSpace(why) | UpdateError::Network(why) => f.write_str(why),
         }
@@ -144,19 +121,12 @@ impl ReleaseInfo {
         let want = format!("{}.sha256", installer.name);
         self.assets.iter().find(|a| a.name == want)
     }
-    /// Установщик для системы: macOS — образ .dmg (лучше с «macOS» в имени), Windows — Customers-…-Windows-x64-Setup.exe.
-    pub fn installer(&self, platform: Platform) -> Option<&ReleaseAsset> {
-        match platform {
-            Platform::MacOs => {
-                // Файлы старых Beta-сборок (Customers-Beta-…) не устанавливаются, даже если оказались в обычном релизе.
-                let dmgs: Vec<&ReleaseAsset> =
-                    self.assets.iter().filter(|a| a.name.to_lowercase().ends_with(".dmg") && !a.name.starts_with(BETA_ASSET_PREFIX)).collect();
-                dmgs.iter().find(|a| a.name.contains("macOS")).or(dmgs.first()).copied()
-            }
-            Platform::Windows => self.assets.iter().find(|a| {
-                a.name.starts_with("Customers-") && !a.name.starts_with(BETA_ASSET_PREFIX) && a.name.to_lowercase().ends_with("-windows-x64-setup.exe")
-            }),
-        }
+    /// Установщик Windows: Customers-…-Windows-x64-Setup.exe. Файлы старых Beta-сборок (Customers-Beta-…) и образы
+    /// macOS (.dmg) прежних релизов не устанавливаются.
+    pub fn installer(&self) -> Option<&ReleaseAsset> {
+        self.assets
+            .iter()
+            .find(|a| a.name.starts_with("Customers-") && !a.name.starts_with(BETA_ASSET_PREFIX) && a.name.to_lowercase().ends_with("-windows-x64-setup.exe"))
     }
 }
 
@@ -187,12 +157,12 @@ pub fn recent(releases: Vec<ReleaseInfo>, limit: usize) -> Vec<ReleaseInfo> {
 }
 
 /// Есть ли в релизе версия новее установленной и установщик для этой системы.
-pub fn update_from(release: &ReleaseInfo, current: &AppVersion, platform: Platform) -> Option<AvailableUpdate> {
+pub fn update_from(release: &ReleaseInfo, current: &AppVersion) -> Option<AvailableUpdate> {
     if release.draft || release.prerelease {
         return None;
     }
     let version = AppVersion::parse(&release.tag_name).filter(|v| current < v)?;
-    let installer = release.installer(platform)?.clone();
+    let installer = release.installer()?.clone();
     let checksum_file = release.checksum_for(&installer).cloned();
     Some(AvailableUpdate {
         version: version.clone(),
@@ -259,9 +229,9 @@ pub async fn fetch_release(t: &dyn HttpTransport, version: &AppVersion, app_vers
 }
 
 /// Проверка: есть ли обновление для этой системы. Релиза без установщика для неё считается «обновлений нет».
-pub async fn check(t: &dyn HttpTransport, current: &AppVersion, platform: Platform) -> Result<Option<AvailableUpdate>, UpdateError> {
+pub async fn check(t: &dyn HttpTransport, current: &AppVersion) -> Result<Option<AvailableUpdate>, UpdateError> {
     let release = fetch_latest(t, &current.to_string()).await?;
-    Ok(update_from(&release, current, platform))
+    Ok(update_from(&release, current))
 }
 
 // ------------------------------------------------------------------ контрольные суммы
@@ -362,111 +332,8 @@ pub struct StagedRecord {
     pub notes: String,
 }
 
-/// Проверка Info.plist приложения из образа: тот же идентификатор и версия релиза.
-pub fn check_bundle_info(info_plist: &[u8], bundle_id: &str, version: &AppVersion) -> Result<(), UpdateError> {
-    let value = plist::Value::from_reader(std::io::Cursor::new(info_plist)).map_err(|_| UpdateError::WrongApp("не читается Info.plist".into()))?;
-    let dict = value.as_dictionary().ok_or_else(|| UpdateError::WrongApp("не читается Info.plist".into()))?;
-    if dict.get("CFBundleIdentifier").and_then(|v| v.as_string()) != Some(bundle_id) {
-        return Err(UpdateError::WrongApp("другой идентификатор приложения".into()));
-    }
-    let v = dict.get("CFBundleShortVersionString").and_then(|v| v.as_string()).and_then(AppVersion::parse);
-    if v.as_ref() != Some(version) {
-        return Err(UpdateError::WrongApp("версия внутри не совпадает с версией релиза".into()));
-    }
-    Ok(())
-}
-
-/// Скрипт замены пакета macOS: ждёт выхода приложения, меняет пакет целиком, при ошибке возвращает прежний.
-/// Приложение раньше называлось «Lead Generator.app»: после обновления оно ставится как «Customers.app»,
-/// а старый пакет удаляется.
-pub const MACOS_INSTALL_SCRIPT: &str = r#"#!/bin/sh
-PID="$1"; NEW="$2"; OLD="$3"; TARGET="$4"
-while kill -0 "$PID" 2>/dev/null; do sleep 0.3; done
-rm -rf "$TARGET.update" "$TARGET.previous"
-/usr/bin/ditto "$NEW" "$TARGET.update" || exit 1
-mv "$OLD" "$OLD.previous" || exit 1
-if [ -e "$TARGET" ]; then mv "$TARGET" "$TARGET.replaced"; fi
-if mv "$TARGET.update" "$TARGET"; then
-  rm -rf "$OLD.previous" "$TARGET.replaced"
-else
-  rm -rf "$TARGET"
-  mv "$OLD.previous" "$OLD"
-  if [ -e "$TARGET.replaced" ]; then mv "$TARGET.replaced" "$TARGET"; fi
-  TARGET="$OLD"
-fi
-/usr/bin/xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null
-/usr/bin/open "$TARGET"
-"#;
-
 /// Параметры тихой установки Inno Setup. RELAUNCH сообщает установщику, что приложение нужно открыть снова.
 pub const WINDOWS_INSTALLER_ARGS: [&str; 5] = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH=1"];
-
-#[cfg(target_os = "macos")]
-fn run_tool(tool: &str, args: &[&str]) -> Result<(), UpdateError> {
-    let status = std::process::Command::new(tool)
-        .args(args)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| UpdateError::CannotInstall(e.to_string()))?;
-    if status.success() {
-        Ok(())
-    } else {
-        let name = Path::new(tool).file_name().and_then(|n| n.to_str()).unwrap_or(tool);
-        Err(UpdateError::CannotInstall(format!("{name} завершился с кодом {}", status.code().unwrap_or(-1))))
-    }
-}
-
-/// macOS: достаёт приложение из образа и проверяет его. Возвращает путь к распакованному «Customers.app».
-#[cfg(target_os = "macos")]
-pub fn stage_macos_app(dmg: &Path, bundle_id: &str, version: &AppVersion) -> Result<PathBuf, UpdateError> {
-    let work = dmg.parent().ok_or_else(|| UpdateError::CannotInstall("нет папки загрузки".into()))?;
-    let mount = work.join("mnt");
-    std::fs::create_dir_all(&mount).map_err(|e| UpdateError::CannotInstall(e.to_string()))?;
-    run_tool("/usr/bin/hdiutil", &["attach", &dmg.to_string_lossy(), "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", &mount.to_string_lossy()])?;
-    let result = (|| {
-        let app = std::fs::read_dir(&mount)
-            .map_err(|e| UpdateError::CannotInstall(e.to_string()))?
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
-            .ok_or_else(|| UpdateError::WrongApp("приложение не найдено в образе".into()))?;
-        let staged = work.join("Customers.app");
-        run_tool("/usr/bin/ditto", &[&app.to_string_lossy(), &staged.to_string_lossy()])?;
-        let info = std::fs::read(staged.join("Contents/Info.plist")).map_err(|_| UpdateError::WrongApp("нет Info.plist".into()))?;
-        check_bundle_info(&info, bundle_id, version)?;
-        Ok(staged)
-    })();
-    let _ = run_tool("/usr/bin/hdiutil", &["detach", &mount.to_string_lossy(), "-force"]);
-    result
-}
-
-/// macOS: запускает скрипт замены и возвращает управление; приложение должно сразу завершиться.
-#[cfg(target_os = "macos")]
-pub fn relaunch_macos(staged: &Path, current_bundle: &Path, installer_dmg: &Path) -> Result<(), UpdateError> {
-    let parent = current_bundle.parent().ok_or_else(|| UpdateError::CannotInstall("нет папки приложения".into()))?;
-    // Проверка прав записи: создаём и удаляем пробный файл.
-    let probe = parent.join(".customers-write-test");
-    if std::fs::write(&probe, b"").is_err() {
-        let _ = std::process::Command::new("/usr/bin/open").arg(installer_dmg).status();
-        return Err(UpdateError::CannotInstall(format!(
-            "нет прав на запись в {}. Установщик открыт: перетащите приложение в «Программы» вручную",
-            parent.display()
-        )));
-    }
-    let _ = std::fs::remove_file(&probe);
-    let script = staged.parent().unwrap_or(parent).join("install.sh");
-    std::fs::write(&script, MACOS_INSTALL_SCRIPT).map_err(|e| UpdateError::CannotInstall(e.to_string()))?;
-    std::process::Command::new("/bin/sh")
-        .arg(&script)
-        .arg(std::process::id().to_string())
-        .arg(staged)
-        .arg(current_bundle)
-        .arg(parent.join("Customers.app"))
-        .spawn()
-        .map_err(|e| UpdateError::CannotInstall(e.to_string()))?;
-    Ok(())
-}
 
 /// Windows: запускает скачанный установщик тихо; он сам закроет приложение и откроет его снова.
 #[cfg(windows)]
@@ -703,48 +570,49 @@ mod tests {
     fn never_picks_old_beta_installers() {
         let assets = [asset("Customers-Beta-v1.3.0-beta.1-macOS.dmg", None), asset("Customers-Beta-v1.3.0-beta.1-Windows-x64-Setup.exe", None)].join(",");
         let r = ReleaseInfo::parse(release_json("v1.3.0", &assets).as_bytes()).unwrap();
-        assert!(r.installer(Platform::MacOs).is_none());
-        assert!(r.installer(Platform::Windows).is_none());
-        assert!(update_from(&r, &v("1.2.0"), Platform::MacOs).is_none());
+        assert!(r.installer().is_none());
+        assert!(update_from(&r, &v("1.2.0")).is_none());
     }
 
     #[test]
-    fn picks_installer_per_platform() {
+    fn picks_windows_installer_only() {
+        // В прежних релизах рядом лежали образы macOS: приложение берёт только установщик Windows (ADR-115).
         let r = full_release("v1.2.0");
-        assert_eq!(r.installer(Platform::MacOs).unwrap().name, "Customers-v1.2.0-macOS.dmg");
-        assert_eq!(r.installer(Platform::Windows).unwrap().name, "Customers-v1.2.0-Windows-x64-Setup.exe");
+        assert_eq!(r.installer().unwrap().name, "Customers-v1.2.0-Windows-x64-Setup.exe");
         let only_mac = ReleaseInfo::parse(release_json("v1.2.0", &asset("Customers-v1.2.0-macOS.dmg", None)).as_bytes()).unwrap();
-        assert!(only_mac.installer(Platform::Windows).is_none());
-        let odd = ReleaseInfo::parse(release_json("v1.2.0", &asset("Other.dmg", None)).as_bytes()).unwrap();
-        assert_eq!(odd.installer(Platform::MacOs).unwrap().name, "Other.dmg");
+        assert!(only_mac.installer().is_none());
+        let odd = ReleaseInfo::parse(release_json("v1.2.0", &asset("Other.exe", None)).as_bytes()).unwrap();
+        assert!(odd.installer().is_none());
     }
 
     #[test]
     fn update_only_for_newer_published_release() {
         let r = full_release("v1.2.0");
-        let u = update_from(&r, &v("1.1.0"), Platform::Windows).unwrap();
+        let u = update_from(&r, &v("1.1.0")).unwrap();
         assert_eq!(u.version, v("1.2.0"));
         assert_eq!(u.checksum_file.as_ref().unwrap().name, "Customers-v1.2.0-Windows-x64-Setup.exe.sha256");
         assert_eq!(u.page.as_deref(), Some("https://github.com/xop1tt/Customers-App/releases/tag/v1.2.0"));
-        assert!(update_from(&r, &v("1.2.0"), Platform::MacOs).is_none());
-        assert!(update_from(&r, &v("2.0"), Platform::MacOs).is_none());
+        assert!(update_from(&r, &v("1.2.0")).is_none());
+        assert!(update_from(&r, &v("2.0")).is_none());
         let mut draft = r.clone();
         draft.draft = true;
-        assert!(update_from(&draft, &v("1.0"), Platform::MacOs).is_none());
+        assert!(update_from(&draft, &v("1.0")).is_none());
         let mut pre = r;
         pre.prerelease = true;
-        assert!(update_from(&pre, &v("1.0"), Platform::MacOs).is_none());
+        assert!(update_from(&pre, &v("1.0")).is_none());
     }
 
     #[test]
     fn digest_and_checksum_file_parsing() {
         let hex = "ab".repeat(32);
-        let rel = ReleaseInfo::parse(release_json("v1.2.0", &asset("Customers-v1.2.0-macOS.dmg", Some(&format!("sha256:{}", hex.to_uppercase())))).as_bytes())
-            .unwrap();
-        assert_eq!(update_from(&rel, &v("1.0"), Platform::MacOs).unwrap().expected_digest(), Some(hex.clone()));
-        let bad = ReleaseInfo::parse(release_json("v1.2.0", &asset("Customers-v1.2.0-macOS.dmg", Some("sha256:123"))).as_bytes()).unwrap();
-        assert_eq!(update_from(&bad, &v("1.0"), Platform::MacOs).unwrap().expected_digest(), None);
-        assert_eq!(parse_checksum_file(&format!("{}  Customers.dmg\n", hex.to_uppercase())), Some(hex));
+        let rel = ReleaseInfo::parse(
+            release_json("v1.2.0", &asset("Customers-v1.2.0-Windows-x64-Setup.exe", Some(&format!("sha256:{}", hex.to_uppercase())))).as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(update_from(&rel, &v("1.0")).unwrap().expected_digest(), Some(hex.clone()));
+        let bad = ReleaseInfo::parse(release_json("v1.2.0", &asset("Customers-v1.2.0-Windows-x64-Setup.exe", Some("sha256:123"))).as_bytes()).unwrap();
+        assert_eq!(update_from(&bad, &v("1.0")).unwrap().expected_digest(), None);
+        assert_eq!(parse_checksum_file(&format!("{}  Customers.exe\n", hex.to_uppercase())), Some(hex));
         assert_eq!(parse_checksum_file("не сумма"), None);
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
@@ -762,15 +630,16 @@ mod tests {
 
     #[tokio::test]
     async fn check_uses_github_api_and_reports_errors() {
-        let t = FakeTransport::new(vec![Ok(HttpResponse::new(200, release_json("v1.2.0", &[asset("Customers-v1.2.0-macOS.dmg", None)].join(","))))]);
-        assert!(check(t.as_ref(), &v("1.1.0"), Platform::MacOs).await.unwrap().is_some());
+        let t =
+            FakeTransport::new(vec![Ok(HttpResponse::new(200, release_json("v1.2.0", &[asset("Customers-v1.2.0-Windows-x64-Setup.exe", None)].join(","))))]);
+        assert!(check(t.as_ref(), &v("1.1.0")).await.unwrap().is_some());
         let sent = &t.requests.lock().unwrap()[0];
         assert_eq!(sent.url, "https://api.github.com/repos/xop1tt/Customers-App/releases/latest");
         assert!(sent.headers.iter().any(|h| h.0 == "User-Agent" && h.1.starts_with("Customers/1.1.0")));
         let t = FakeTransport::new(vec![Ok(HttpResponse::new(403, ""))]);
-        assert_eq!(check(t.as_ref(), &v("1.1.0"), Platform::MacOs).await.unwrap_err(), UpdateError::BadResponse(403));
+        assert_eq!(check(t.as_ref(), &v("1.1.0")).await.unwrap_err(), UpdateError::BadResponse(403));
         let t = FakeTransport::new(vec![Err(SearchError::http("dns error", None, true))]);
-        assert!(check(t.as_ref(), &v("1.1.0"), Platform::MacOs).await.unwrap_err().to_string().starts_with("Нет подключения"));
+        assert!(check(t.as_ref(), &v("1.1.0")).await.unwrap_err().to_string().starts_with("Нет подключения"));
     }
 
     #[tokio::test]
@@ -790,9 +659,10 @@ mod tests {
     fn update_with(data: &[u8], digest: bool) -> AvailableUpdate {
         let mut rel = full_release("v1.2.0");
         if digest {
-            rel.assets[0].digest = Some(format!("sha256:{}", sha256_hex(data)));
+            let exe = rel.assets.iter_mut().find(|a| a.name.ends_with("-Setup.exe")).unwrap();
+            exe.digest = Some(format!("sha256:{}", sha256_hex(data)));
         }
-        update_from(&rel, &v("1.0"), Platform::MacOs).unwrap()
+        update_from(&rel, &v("1.0")).unwrap()
     }
 
     #[tokio::test]
@@ -803,12 +673,12 @@ mod tests {
         let t = FakeTransport::new(vec![Ok(HttpResponse::new(200, data.clone()))]);
         let path = download(&u, dir.path(), t.as_ref(), &no_sleep()).await.unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), data);
-        assert!(path.ends_with("1.2.0/Customers-v1.2.0-macOS.dmg"));
+        assert!(path.ends_with("1.2.0/Customers-v1.2.0-Windows-x64-Setup.exe"));
         assert_eq!(sha256_file(&path).unwrap(), sha256_hex(&data));
 
         // сумма из файла .sha256
         let u = update_with(&data, false);
-        let t = FakeTransport::new(vec![Ok(HttpResponse::new(200, format!("{}  x.dmg", sha256_hex(&data)))), Ok(HttpResponse::new(200, data.clone()))]);
+        let t = FakeTransport::new(vec![Ok(HttpResponse::new(200, format!("{}  x.exe", sha256_hex(&data)))), Ok(HttpResponse::new(200, data.clone()))]);
         download(&u, dir.path(), t.as_ref(), &no_sleep()).await.unwrap();
     }
 
@@ -841,27 +711,8 @@ mod tests {
         assert_eq!(t.requests.lock().unwrap().len(), 3);
     }
 
-    fn info_plist(id: &str, version: &str) -> Vec<u8> {
-        let mut d = plist::Dictionary::new();
-        d.insert("CFBundleIdentifier".into(), id.into());
-        d.insert("CFBundleShortVersionString".into(), version.into());
-        let mut out = vec![];
-        plist::to_writer_xml(&mut out, &plist::Value::Dictionary(d)).unwrap();
-        out
-    }
-
-    #[test]
-    fn bundle_info_must_match_id_and_version() {
-        let id = "local.leadgenerator.app";
-        assert!(check_bundle_info(&info_plist(id, "1.2.0"), id, &v("1.2")).is_ok());
-        assert!(matches!(check_bundle_info(&info_plist("other", "1.2.0"), id, &v("1.2.0")), Err(UpdateError::WrongApp(_))));
-        assert!(matches!(check_bundle_info(&info_plist(id, "1.1.0"), id, &v("1.2.0")), Err(UpdateError::WrongApp(_))));
-        assert!(matches!(check_bundle_info(b"not a plist", id, &v("1.2.0")), Err(UpdateError::WrongApp(_))));
-    }
-
     #[test]
     fn install_constants_keep_previous_behavior() {
-        assert!(MACOS_INSTALL_SCRIPT.contains("kill -0") && MACOS_INSTALL_SCRIPT.contains("com.apple.quarantine"));
         assert!(WINDOWS_INSTALLER_ARGS.contains(&"/RELAUNCH=1") && WINDOWS_INSTALLER_ARGS.contains(&"/CLOSEAPPLICATIONS"));
     }
 
