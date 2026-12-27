@@ -27,7 +27,7 @@ def test_workflow_structure():
     assert wf["permissions"] == {"contents": "read"}
     job = wf["jobs"]["e2e"]
     systems = {m["os"].split("-")[0] for m in job["strategy"]["matrix"]["include"]}
-    assert systems == {"macos", "windows"}
+    assert systems == {"windows"}, "прогон на macOS убран (ADR-114)"
     text = (WF / "e2e.yml").read_text(encoding="utf-8")
     assert "--cfg e2e" in text and "secrets." not in text
     assert wf["jobs"]["gate"]["needs"] == ["changes", "e2e"]
