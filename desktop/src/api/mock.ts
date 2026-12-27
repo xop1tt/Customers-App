@@ -4,7 +4,7 @@
 import { IN_TEST } from "./wsMock";
 import catalog from "../../src-tauri/data/osm_catalog.json";
 import type {
-  AccountPrefs, BootInfo, DevicePrefs, DrivesState, Exclusion, ExclusionKind, Lead, OsmCategory, SearchSettings, SearchStatus, SessionInfo, Snapshot, SourceReport,
+  AccountPrefs, BootInfo, DevicePrefs, DrivesState, Exclusion, ExclusionKind, Lead, OsmCategory, SearchSettings, SourceItem, SearchStatus, SessionInfo, Snapshot, SourceReport,
   SyncStatus, UpdateInfo, WsState, AiChatReply, CloudAiModel, LaunchStage,
 } from "./types";
 import { wsCall } from "./wsMock";
@@ -122,7 +122,7 @@ let eventId = 1;
 const baseDevice: DevicePrefs = {
   accent: null, accentParts: {}, fontScale: 1, theme: "system", language: "system", uiScale: 1, navWidth: 260, navOpen: true, navHidden: false, inspectorWidth: 400, inspectorShown: true, compactRows: false, animations: true,
   sidebarHidden: [], sidebarHiddenSources: [], sidebarOrder: [], sidebarSourceOrder: [], sidebarCounts: true, sidebarSources: true, sidebarHover: true, sidebarCollapsed: [],
-  lightModeAuto: true, lightModeThreshold: 20, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: ago(3), backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true,
+  lightModeAuto: true, lightModeThreshold: 20, energySearch: false, energyUpdateHours: 72, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: ago(3), backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true,
   lastSeenVersion: "1.1.0", closeToTray: true, startMinimized: false, launchAtLogin: false, trayHintShown: true, lastSection: "home",
   listSort: "score", listSortDescending: true, reportsOfferAfterCrash: true, reportsLogErrors: true, reportsIncludeLog: true, reportsLastSeen: null, legacyImported: true,
 };
@@ -134,10 +134,22 @@ let account: AccountPrefs = {
   welcomeDone: !demo.has("welcome"), exportLastTab: "file",
 };
 
+/** Как ядро: новым записям — дата добавления. */
+function stampItems(next: SearchSettings, before: SearchSettings): SearchSettings {
+  const stamp = <T extends { items?: Record<string, SourceItem> }>(part: T, values: string[], old: string[]): T =>
+    ({ ...part, items: Object.fromEntries(values.map((v) => [v, old.includes(v) ? part.items?.[v] ?? {} : { ...part.items?.[v], addedAt: new Date().toISOString() }])) });
+  return {
+    ...next,
+    rss: stamp(next.rss, next.rss.feeds, before.rss.feeds),
+    telegram: stamp(next.telegram, next.telegram.channels, before.telegram.channels),
+    vk: stamp(next.vk, next.vk.communities, before.vk.communities),
+  };
+}
+
 function defaultSettings(): SearchSettings {
   return {
     rss: { enabled: true, intervalHours: 2, feeds: ["https://www.fl.ru/rss/all.xml"], keywords: [] },
-    telegram: { enabled: true, intervalHours: 3, channels: ["teleworko", "freetasks"], maxPages: 3, keywords: ["сайт", "бот", "crm"] },
+    telegram: { enabled: true, intervalHours: 3, channels: ["teleworko", "freetasks"], items: { freetasks: { addedAt: ago(24 * 9), intervalHours: 24 } }, maxPages: 3, keywords: ["сайт", "бот", "crm"] },
     vk: { enabled: false, intervalHours: 6, communities: [], pageSize: 20, maxPages: 3, keywords: [] },
     osm: {
       enabled: true, intervalHours: 120, regions: ["Казань", "Санкт-Петербург"], categories: (catalog.categories as OsmCategory[]).map((c) => ({ ...c })),
@@ -459,7 +471,7 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     case "search_overview":
       return { settings, hasVkToken: hasVk, problems: { fl_ru: null, telegram_channels: null, vk_communities: settings.vk.enabled && !hasVk ? "нужен сервисный ключ VK" : null, osm_organizations: null }, autoSearchMinutes: account.autoSearchMinutes };
     case "set_search_settings":
-      settings = args.settings as SearchSettings;
+      settings = stampItems(args.settings as SearchSettings, settings);
       emit("search-settings");
       return null;
     case "set_vk_token":

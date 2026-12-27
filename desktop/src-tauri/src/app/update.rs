@@ -60,6 +60,8 @@ pub struct UpdateState {
     pub launch_skip: Arc<tokio::sync::Notify>,
     /// Интерфейс сообщает, что открыто окно или идёт ввод: установку в простое откладываем.
     pub ui_busy: bool,
+    /// Обновление найдено, но загрузка отложена: шла экономия энергии.
+    pub download_postponed: bool,
 }
 
 impl Default for UpdateState {
@@ -75,6 +77,7 @@ impl Default for UpdateState {
             launch: LaunchStage::Opening,
             launch_skip: Arc::new(tokio::sync::Notify::new()),
             ui_busy: false,
+            download_postponed: false,
         }
     }
 }
@@ -177,7 +180,9 @@ impl Core {
                 } else {
                     Phase::UpToDate
                 });
-                if background && has && !staged_same && self.env.device_prefs().background_download && self.env.can_update {
+                let postpone = self.env.energy_saving();
+                self.updates.lock().unwrap().download_postponed = has && !staged_same && postpone;
+                if background && has && !staged_same && !postpone && self.env.device_prefs().background_download && self.env.can_update {
                     let core = self.clone();
                     tokio::spawn(async move {
                         let _ = core.prepare_update().await;
@@ -269,18 +274,22 @@ impl Core {
         Err("Автоматическая установка доступна только в Windows.".into())
     }
 
-    /// Раз в 10 минут: пора ли проверять по настройкам.
+    /// Раз в 10 минут: пора ли проверять по настройкам. Загрузка, отложенная из-за экономии энергии, начинается,
+    /// когда экономия закончилась.
     pub async fn automatic_update_check(self: &Arc<Self>) {
         let prefs = self.env.device_prefs();
+        let resume = {
+            let st = self.updates.lock().unwrap();
+            st.download_postponed && st.phase == Phase::Available
+        };
+        if resume && prefs.check_updates && prefs.background_download && self.env.can_update && !self.env.energy_saving() {
+            self.updates.lock().unwrap().download_postponed = false;
+            let _ = self.prepare_update().await;
+            return;
+        }
         let last = prefs.last_update_check.as_deref().and_then(parse_date);
         let attempt = self.updates.lock().unwrap().last_attempt;
-        if updates::should_check(
-            prefs.check_updates,
-            updates::normalized_interval(Some(i64::from(prefs.update_check_hours))),
-            last,
-            attempt,
-            crate::time::now(),
-        ) {
+        if updates::should_check(prefs.check_updates, prefs.update_interval(self.env.energy_saving()), last, attempt, crate::time::now()) {
             let _ = self.check_updates(false).await;
         }
     }
@@ -306,7 +315,16 @@ impl Core {
     /// Показывать ли при этом запуске заставку с проверкой обновлений.
     pub fn launch_check_wanted(&self, hidden_launch: bool) -> bool {
         let prefs = self.env.device_prefs();
-        !cfg!(e2e) && updates::launch_check_wanted(self.env.can_update, prefs.check_updates, prefs.check_on_launch, hidden_launch)
+        !cfg!(e2e)
+            && updates::launch_check_wanted(self.env.can_update, prefs.check_updates, prefs.check_on_launch, hidden_launch)
+            && !self.launch_check_postponed(&prefs)
+    }
+
+    /// При экономии энергии проверка при запуске тоже не чаще увеличенного интервала, если он задан.
+    fn launch_check_postponed(&self, prefs: &crate::prefs::DevicePrefs) -> bool {
+        prefs.energy_update_hours > 0
+            && self.env.energy_saving()
+            && !updates::should_check(true, prefs.update_interval(true), prefs.last_update_check(), None, crate::time::now())
     }
 
     pub fn launch_state(&self) -> LaunchStage {
@@ -354,6 +372,9 @@ impl Core {
         let last_at = prefs.launch_install_at.as_deref().and_then(parse_date);
         if !self.env.can_update || !updates::may_install_at_launch(&version, prefs.launch_install_version.as_deref(), last_at, crate::time::now()) {
             return self.launch_open();
+        }
+        if download && self.env.energy_saving() {
+            return self.launch_open(); // скачается, когда экономия энергии закончится, или по кнопке
         }
         if download {
             let size = available.as_ref().and_then(|a| a.installer.size);
@@ -709,6 +730,49 @@ mod tests {
         assert!(!core.launch_check_wanted(false));
         f.env.patch_device(&json!({"checkOnLaunch": true, "checkUpdates": false}));
         assert!(!core.launch_check_wanted(false));
+    }
+
+    #[tokio::test]
+    async fn energy_saving_makes_update_checks_rarer() {
+        let mut f = super::super::testing::fixture_with(false, vec![], true);
+        Arc::get_mut(&mut f.env).expect("env ещё не раздан").power = Arc::new(|| crate::app::system::PowerState { system_saver: true, ..Default::default() });
+        let core = super::super::session::Core::new(f.env.clone());
+        let checked = |hours| f.env.patch_device(&json!({"lastUpdateCheck": updates::stamp(&(crate::time::now() - crate::time::hours(hours)))}));
+        checked(30); // обычный срок (сутки) прошёл, увеличенный (3 дня) — нет
+        core.automatic_update_check().await;
+        assert!(f.transport.urls().is_empty());
+        assert!(!core.launch_check_wanted(false), "и при запуске тоже");
+        f.env.patch_device(&json!({"energyUpdateHours": 0}));
+        assert_eq!(core.launch_check_wanted(false), !cfg!(e2e), "«как обычно» — при каждом запуске");
+        core.automatic_update_check().await;
+        assert_eq!(f.transport.urls().len(), 1);
+        f.env.patch_device(&json!({"energyUpdateHours": 72}));
+        checked(80);
+        assert_eq!(core.launch_check_wanted(false), !cfg!(e2e), "увеличенный срок прошёл");
+    }
+
+    #[tokio::test]
+    async fn energy_saving_postpones_download_until_it_ends() {
+        let sum = "0".repeat(64);
+        let mut f = super::super::testing::fixture_with(
+            false,
+            vec![Ok(HttpResponse::new(200, release("v9.9.9", installer_name(), &sum))), Ok(HttpResponse::new(200, release("v9.9.9", installer_name(), &sum)))],
+            true,
+        );
+        let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let flag = on.clone();
+        Arc::get_mut(&mut f.env).expect("env ещё не раздан").power =
+            Arc::new(move || crate::app::system::PowerState { system_saver: flag.load(std::sync::atomic::Ordering::SeqCst), ..Default::default() });
+        let core = super::super::session::Core::new(f.env.clone());
+        assert_eq!(core.launch_update().await, LaunchOutcome::Open, "при запуске не скачиваем");
+        core.check_updates(true).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        core.automatic_update_check().await;
+        assert_eq!(core.update_info().phase, Phase::Available);
+        assert_eq!(f.transport.urls().len(), 2, "установщик не скачивался");
+        on.store(false, std::sync::atomic::Ordering::SeqCst);
+        core.automatic_update_check().await;
+        assert_eq!(f.transport.urls().get(2).map(String::as_str), Some("https://dl.example/installer"), "загрузка началась сама");
     }
 
     #[test]

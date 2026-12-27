@@ -33,6 +33,23 @@ pub const ORDER_KEYWORDS: &[&str] = &[
     "api",
 ];
 
+/// Своя частота ленты, канала или сообщества — не чаще раза в 2 часа, как и автопоиск (решение Maksim).
+pub const MIN_ITEM_HOURS: f64 = 2.0;
+
+/// Сведения об одной ленте, канале или сообществе. Списки остались списками строк: их читают прежние версии.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SourceItem {
+    /// Когда добавлено. У добавленных до ADR-117 даты нет.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added_at: Option<String>,
+    /// Своя частота проверки, часы; нет — «По умолчанию», вместе с источником.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interval_hours: Option<f64>,
+}
+
+pub type SourceItems = BTreeMap<String, SourceItem>;
+
 fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
@@ -43,13 +60,15 @@ pub struct FeedSourceSettings {
     pub enabled: bool,
     pub interval_hours: f64,
     pub feeds: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub items: SourceItems,
     /// Пусто — в оценку идут все записи.
     pub keywords: Vec<String>,
 }
 
 impl Default for FeedSourceSettings {
     fn default() -> Self {
-        Self { enabled: true, interval_hours: 2.0, feeds: strings(&["https://www.fl.ru/rss/all.xml"]), keywords: vec![] }
+        Self { enabled: true, interval_hours: 2.0, feeds: strings(&["https://www.fl.ru/rss/all.xml"]), items: Default::default(), keywords: vec![] }
     }
 }
 
@@ -59,6 +78,8 @@ pub struct TelegramSourceSettings {
     pub enabled: bool,
     pub interval_hours: f64,
     pub channels: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub items: SourceItems,
     pub max_pages: u32,
     pub keywords: Vec<String>,
 }
@@ -69,6 +90,7 @@ impl Default for TelegramSourceSettings {
             enabled: true,
             interval_hours: 3.0,
             channels: strings(&["teleworko", "vacanciesbest", "freetasks", "theyseeku"]),
+            items: Default::default(),
             max_pages: 3,
             keywords: strings(ORDER_KEYWORDS),
         }
@@ -81,6 +103,8 @@ pub struct VkSourceSettings {
     pub enabled: bool,
     pub interval_hours: f64,
     pub communities: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub items: SourceItems,
     pub page_size: u32,
     pub max_pages: u32,
     pub keywords: Vec<String>,
@@ -92,6 +116,7 @@ impl Default for VkSourceSettings {
             enabled: false,
             interval_hours: 3.0,
             communities: vec![],
+            items: Default::default(),
             page_size: 50,
             max_pages: 2,
             keywords: strings(&["сайт", "бот", "приложени", "разработ", "программист", "автоматизац", "crm", "парсер", "интеграц"]),
@@ -204,6 +229,53 @@ impl SearchSettings {
             VK => self.vk.interval_hours,
             OSM => self.osm.interval_hours,
             _ => 24.0,
+        }
+    }
+
+    /// Ленты, каналы или сообщества источника. У OpenStreetMap своего расписания записей нет.
+    pub fn item_values(&self, key: &str) -> &[String] {
+        match key {
+            RSS => &self.rss.feeds,
+            TELEGRAM => &self.telegram.channels,
+            VK => &self.vk.communities,
+            _ => &[],
+        }
+    }
+
+    fn items(&self, key: &str) -> Option<&SourceItems> {
+        match key {
+            RSS => Some(&self.rss.items),
+            TELEGRAM => Some(&self.telegram.items),
+            VK => Some(&self.vk.items),
+            _ => None,
+        }
+    }
+
+    pub fn own_interval(&self, key: &str, value: &str) -> Option<f64> {
+        self.items(key)?.get(value)?.interval_hours.filter(|h| h.is_finite()).map(|h| h.max(MIN_ITEM_HOURS))
+    }
+
+    pub fn added_at(&self, key: &str, value: &str) -> Option<&str> {
+        self.items(key)?.get(value)?.added_at.as_deref()
+    }
+
+    /// Перед сохранением: новым записям — дата добавления, у прежних дата не меняется, сведения об убранных удаляются.
+    pub fn stamp_items(&mut self, before: &Self, now: &str) {
+        for key in [RSS, TELEGRAM, VK] {
+            let old: std::collections::HashSet<&String> = before.item_values(key).iter().collect();
+            let mut items = SourceItems::new();
+            for value in self.item_values(key) {
+                let added_at = if old.contains(value) { before.added_at(key, value).map(str::to_string) } else { Some(now.to_string()) };
+                let item = SourceItem { added_at, interval_hours: self.own_interval(key, value) };
+                if item != SourceItem::default() {
+                    items.insert(value.clone(), item);
+                }
+            }
+            match key {
+                RSS => self.rss.items = items,
+                TELEGRAM => self.telegram.items = items,
+                _ => self.vk.items = items,
+            }
         }
     }
 
@@ -404,6 +476,33 @@ mod tests {
         let text = s.encoded();
         assert!(text.contains("\"intervalHours\":2,") || text.contains("\"intervalHours\":2}"), "{text}");
         assert_eq!(SearchSettings::decode(&text), s);
+    }
+
+    #[test]
+    fn items_keep_dates_and_old_lists_still_decode() {
+        // Настройки прежней версии: списки строк без сведений о записях.
+        let old = SearchSettings::decode(r#"{"telegram":{"channels":["alpha","beta"]}}"#);
+        assert_eq!((old.added_at(TELEGRAM, "alpha"), old.own_interval(TELEGRAM, "alpha")), (None, None));
+        assert!(!old.encoded().contains("\"items\""), "без сведений запись прежняя");
+
+        let mut new = old.clone();
+        new.telegram.channels = vec!["alpha".into(), "gamma".into()];
+        new.telegram.items.insert("alpha".into(), SourceItem { added_at: Some("подделка".into()), interval_hours: Some(0.5) });
+        new.stamp_items(&old, "2026-12-27T10:00:00+00:00");
+        assert_eq!(new.added_at(TELEGRAM, "alpha"), None, "дату прежней записи не выдумываем");
+        assert_eq!(new.own_interval(TELEGRAM, "alpha"), Some(2.0), "не чаще раза в 2 часа");
+        assert_eq!(new.added_at(TELEGRAM, "gamma"), Some("2026-12-27T10:00:00+00:00"));
+        assert!(new.rss.items.is_empty());
+        let text = new.encoded();
+        assert!(text.contains(r#""channels":["alpha","gamma"]"#), "список остаётся списком строк: {text}");
+        assert_eq!(SearchSettings::decode(&text), new);
+
+        // Повторное сохранение дату не меняет, убранная запись забывается.
+        let mut later = new.clone();
+        later.telegram.channels = vec!["gamma".into()];
+        later.stamp_items(&new, "2027-01-01T00:00:00+00:00");
+        assert_eq!(later.added_at(TELEGRAM, "gamma"), Some("2026-12-27T10:00:00+00:00"));
+        assert_eq!(later.telegram.items.len(), 1);
     }
 
     #[test]

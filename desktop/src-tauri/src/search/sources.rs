@@ -40,11 +40,20 @@ pub struct FetchResult {
     pub partial_errors: Vec<String>,
     /// Сколько независимых подзапросов было (чтобы отличить частичный сбой от полного).
     pub items: usize,
+    /// Ленты, каналы и сообщества, которые прочитать не удалось.
+    pub failed: HashSet<String>,
+}
+
+impl FetchResult {
+    fn fail(&mut self, item: &str, message: String) {
+        self.failed.insert(item.to_string());
+        self.partial_errors.push(message);
+    }
 }
 
 impl Default for FetchResult {
     fn default() -> Self {
-        Self { candidates: vec![], cursor: None, warnings: vec![], partial_errors: vec![], items: 1 }
+        Self { candidates: vec![], cursor: None, warnings: vec![], partial_errors: vec![], items: 1, failed: HashSet::new() }
     }
 }
 
@@ -210,7 +219,7 @@ pub async fn fetch_rss(cfg: &FeedSourceSettings, cursor: Option<&str>, http: &So
             return Err(SearchError::Cancelled);
         }
         if url::Url::parse(feed).is_err() {
-            res.partial_errors.push(format!("{feed}: некорректный адрес"));
+            res.fail(feed, format!("{feed}: некорректный адрес"));
             continue;
         }
         let mut fc = cursors.get(feed).cloned().unwrap_or_default();
@@ -224,7 +233,7 @@ pub async fn fetch_rss(cfg: &FeedSourceSettings, cursor: Option<&str>, http: &So
         let resp = match http.get(feed, &headers).await {
             Ok(r) => r,
             Err(SearchError::Http { message, .. }) => {
-                res.partial_errors.push(format!("{feed}: {message}"));
+                res.fail(feed, format!("{feed}: {message}"));
                 continue;
             }
             Err(e) => return Err(e),
@@ -233,7 +242,7 @@ pub async fn fetch_rss(cfg: &FeedSourceSettings, cursor: Option<&str>, http: &So
             continue;
         }
         let Some(entries) = parse_feed(&resp.data) else {
-            res.partial_errors.push(format!("{feed}: не удалось разобрать ленту"));
+            res.fail(feed, format!("{feed}: не удалось разобрать ленту"));
             continue;
         };
         let seen: HashSet<&String> = fc.seen.iter().collect();
@@ -337,7 +346,7 @@ pub async fn fetch_telegram(cfg: &TelegramSourceSettings, cursor: Option<&str>, 
             let resp = match http.get(&url, &[]).await {
                 Ok(r) => r,
                 Err(SearchError::Http { message, .. }) => {
-                    res.partial_errors.push(format!("{channel}: {message}"));
+                    res.fail(channel, format!("{channel}: {message}"));
                     break;
                 }
                 Err(e) => return Err(e),
@@ -345,7 +354,7 @@ pub async fn fetch_telegram(cfg: &TelegramSourceSettings, cursor: Option<&str>, 
             let posts = parse_telegram(&resp.text());
             if posts.is_empty() {
                 if page == 0 {
-                    res.partial_errors.push(format!("{channel}: нет публичного превью или канал не найден"));
+                    res.fail(channel, format!("{channel}: нет публичного превью или канал не найден"));
                 }
                 break;
             }
@@ -409,16 +418,16 @@ pub async fn fetch_vk(cfg: &VkSourceSettings, token: &str, cursor: Option<&str>,
                 Ok(r) => match serde_json::from_slice::<Value>(&r.data) {
                     Ok(v) if v.is_object() => v,
                     Ok(_) => {
-                        res.partial_errors.push(format!("{domain}: неожиданный ответ VK"));
+                        res.fail(domain, format!("{domain}: неожиданный ответ VK"));
                         break;
                     }
                     Err(_) => {
-                        res.partial_errors.push(format!("{domain}: ответ VK не разобран"));
+                        res.fail(domain, format!("{domain}: ответ VK не разобран"));
                         break;
                     }
                 },
                 Err(SearchError::Http { message, .. }) => {
-                    res.partial_errors.push(format!("{domain}: {message}"));
+                    res.fail(domain, format!("{domain}: {message}"));
                     break;
                 }
                 Err(e) => return Err(e),
@@ -426,7 +435,7 @@ pub async fn fetch_vk(cfg: &VkSourceSettings, token: &str, cursor: Option<&str>,
             if let Some(err) = json.get("error") {
                 let code = err.get("error_code").map(|c| c.to_string()).unwrap_or_else(|| "?".into());
                 let msg = err.get("error_msg").and_then(Value::as_str).unwrap_or("");
-                res.partial_errors.push(format!("{domain}: VK API {code}: {msg}"));
+                res.fail(domain, format!("{domain}: VK API {code}: {msg}"));
                 break;
             }
             let response = json.get("response").cloned().unwrap_or(Value::Null);
