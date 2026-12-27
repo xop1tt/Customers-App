@@ -15,6 +15,7 @@ export interface NewSetting {
 
 const LIST = [
   { id: "2026-11-gsearch", section: "system", sub: "gsearch" },
+  { id: "2026-12-cloud-ai", section: "aicloud", sub: "providers" },
   { id: "2026-12-quiet-windows", section: "notifications" },
 ] as const satisfies readonly NewSetting[];
 
