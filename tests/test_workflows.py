@@ -391,7 +391,7 @@ def test_release_signs_updates_when_a_key_is_present(tmp_path):
         return base64.b64encode(der.read_bytes()).decode(), base64.b64encode(public[-32:]).decode(), public
 
     secret, public, public_der = make_key("one.der")
-    other, _, _ = make_key("two.der")
+    other, other_public, _ = make_key("two.der")
     key_file = tmp_path / "desktop/src-tauri/update-key.pub"
     key_file.parent.mkdir(parents=True)
     (tmp_path / "files").mkdir()
@@ -406,6 +406,8 @@ def test_release_signs_updates_when_a_key_is_present(tmp_path):
     assert run("", "") == 0 and not signature.exists()
     assert run(public, "") == 1 and not signature.exists()
     assert run(public, other) == 1 and not signature.exists()
+    # Замена ключа: в файле старый и новый, подписать можно любым из них.
+    assert run(f"{public}\n{other_public}", other) == 0
     assert run(public, secret) == 0
     (tmp_path / "pub.der").write_bytes(public_der)
     (tmp_path / "sig").write_bytes(base64.b64decode(signature.read_text()))

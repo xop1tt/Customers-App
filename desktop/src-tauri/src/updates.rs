@@ -282,20 +282,28 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// файлы релиза, но не доберётся до ключа, обновить программу у людей не сможет.
 const UPDATE_KEY_FILE: &str = include_str!("../update-key.pub");
 
-/// Ключ из файла update-key.pub. Ok(None) — ключа ещё нет; Err — ключ записан с ошибкой.
-pub fn parse_update_key(text: &str) -> Result<Option<[u8; 32]>, UpdateError> {
+/// Ключи из файла update-key.pub, по одному в строке: обычно один, на время замены — старый и новый.
+/// Пусто — ключа ещё нет; Err — ключ записан с ошибкой.
+pub fn parse_update_keys(text: &str) -> Result<Vec<[u8; 32]>, UpdateError> {
     use base64::Engine;
-    let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')) else { return Ok(None) };
-    let raw = base64::engine::general_purpose::STANDARD.decode(line).map_err(|_| UpdateError::BadSignature)?;
-    raw.try_into().map(Some).map_err(|_| UpdateError::BadSignature)
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|line| {
+            let raw = base64::engine::general_purpose::STANDARD.decode(line).map_err(|_| UpdateError::BadSignature)?;
+            raw.try_into().map_err(|_| UpdateError::BadSignature)
+        })
+        .collect()
 }
 
 /// Проверяет подпись файла .sha256 и возвращает сумму из него. Имя установщика в подписанном файле содержит версию:
 /// старый, но верно подписанный файл нельзя выдать за новый релиз.
-fn signed_digest(update: &AvailableUpdate, sums: &[u8], signature: &str, key: &[u8; 32]) -> Result<String, UpdateError> {
+fn signed_digest(update: &AvailableUpdate, sums: &[u8], signature: &str, keys: &[[u8; 32]]) -> Result<String, UpdateError> {
     use base64::Engine;
     let sig = base64::engine::general_purpose::STANDARD.decode(signature.trim()).map_err(|_| UpdateError::BadSignature)?;
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(sums, &sig).map_err(|_| UpdateError::BadSignature)?;
+    if !keys.iter().any(|key| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(sums, &sig).is_ok()) {
+        return Err(UpdateError::BadSignature);
+    }
     let text = std::str::from_utf8(sums).map_err(|_| UpdateError::BadSignature)?;
     let mut words = text.split_whitespace();
     let (Some(hash), Some(name), None) = (words.next(), words.next(), words.next()) else { return Err(UpdateError::BadSignature) };
@@ -324,22 +332,16 @@ async fn small_file(asset: &ReleaseAsset, t: &dyn HttpTransport) -> Result<Optio
 /// Без контрольной суммы не скачивает.
 /// Папка `dir` очищается: старые и недокачанные версии не копятся.
 pub async fn download(update: &AvailableUpdate, dir: &Path, t: &dyn HttpTransport, sleeper: &Sleeper) -> Result<PathBuf, UpdateError> {
-    download_with_key(update, dir, t, sleeper, parse_update_key(UPDATE_KEY_FILE)?).await
+    download_with_keys(update, dir, t, sleeper, &parse_update_keys(UPDATE_KEY_FILE)?).await
 }
 
-async fn download_with_key(
-    update: &AvailableUpdate,
-    dir: &Path,
-    t: &dyn HttpTransport,
-    sleeper: &Sleeper,
-    key: Option<[u8; 32]>,
-) -> Result<PathBuf, UpdateError> {
-    let expected = if let Some(key) = key {
+async fn download_with_keys(update: &AvailableUpdate, dir: &Path, t: &dyn HttpTransport, sleeper: &Sleeper, keys: &[[u8; 32]]) -> Result<PathBuf, UpdateError> {
+    let expected = if !keys.is_empty() {
         // Ключ есть: верим только сумме, которую подписал разработчик.
         let (Some(sum), Some(sig)) = (&update.checksum_file, &update.signature_file) else { return Err(UpdateError::BadSignature) };
         let sums = small_file(sum, t).await?.ok_or(UpdateError::NoChecksum)?;
         let sig = small_file(sig, t).await?.ok_or(UpdateError::BadSignature)?;
-        signed_digest(update, &sums, &String::from_utf8_lossy(&sig), &key)?
+        signed_digest(update, &sums, &String::from_utf8_lossy(&sig), keys)?
     } else {
         // Сумма: digest от GitHub, иначе файл .sha256 из релиза.
         let mut expected = update.expected_digest();
@@ -797,13 +799,13 @@ mod tests {
 
         // Подписи в релизе нет: верная сумма от GitHub не спасает, установщик даже не скачивается.
         let t = FakeTransport::new(vec![]);
-        assert_eq!(download_with_key(&u, dir.path(), t.as_ref(), &no_sleep(), Some(key)).await.unwrap_err(), UpdateError::BadSignature);
+        assert_eq!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap_err(), UpdateError::BadSignature);
         assert!(t.urls().is_empty());
 
         u.signature_file =
             Some(ReleaseAsset { name: format!("{name}.sha256.sig"), download_url: "https://github.com/dl/sig".into(), size: None, digest: None });
         let t = FakeTransport::new(vec![reply(&sums), reply(&format!("{}\n", signed(&pair, &sums))), Ok(HttpResponse::new(200, data.clone()))]);
-        let path = download_with_key(&u, dir.path(), t.as_ref(), &no_sleep(), Some(key)).await.unwrap();
+        let path = download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap();
         assert_eq!(std::fs::read(path).unwrap(), data);
 
         let old = format!("{}  Customers-v1.1.0-Windows-x64-Setup.exe\n", sha256_hex(&data));
@@ -814,23 +816,31 @@ mod tests {
             (sums.clone(), "мусор".into(), "не подпись"),
         ] {
             let t = FakeTransport::new(vec![reply(&sums), reply(&sig)]);
-            assert_eq!(download_with_key(&u, dir.path(), t.as_ref(), &no_sleep(), Some(key)).await.unwrap_err(), UpdateError::BadSignature, "{why}");
+            assert_eq!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap_err(), UpdateError::BadSignature, "{why}");
+        }
+
+        // Замена ключа: программа знает старый и новый, подходит подпись любым из них.
+        let (new_pair, new_key) = signer(9);
+        for pair in [&pair, &new_pair] {
+            let t = FakeTransport::new(vec![reply(&sums), reply(&signed(pair, &sums)), Ok(HttpResponse::new(200, data.clone()))]);
+            assert!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key, new_key]).await.is_ok());
         }
 
         // Подпись верная, но сам файл подменён.
         let t = FakeTransport::new(vec![reply(&sums), reply(&signed(&pair, &sums)), reply("подмена")]);
-        assert_eq!(download_with_key(&u, dir.path(), t.as_ref(), &no_sleep(), Some(key)).await.unwrap_err(), UpdateError::ChecksumMismatch);
+        assert_eq!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap_err(), UpdateError::ChecksumMismatch);
     }
 
     #[test]
     fn update_key_file_is_valid() {
         use base64::Engine;
-        assert!(parse_update_key(UPDATE_KEY_FILE).is_ok(), "в update-key.pub записан не ключ");
-        assert_eq!(parse_update_key("# только пояснение\n\n").unwrap(), None);
+        assert!(parse_update_keys(UPDATE_KEY_FILE).is_ok(), "в update-key.pub записан не ключ");
+        assert!(parse_update_keys("# только пояснение\n\n").unwrap().is_empty());
         let line = base64::engine::general_purpose::STANDARD.encode([5u8; 32]);
-        assert_eq!(parse_update_key(&format!("# ключ\r\n{line}\r\n")).unwrap(), Some([5u8; 32]));
-        assert!(parse_update_key("коротко").is_err(), "ошибка в ключе не должна отключать проверку");
-        assert!(parse_update_key("AAAA").is_err());
+        assert_eq!(parse_update_keys(&format!("# ключ\r\n{line}\r\n")).unwrap(), [[5u8; 32]]);
+        assert!(parse_update_keys(&format!("{line}\nкоротко")).is_err(), "ошибка во втором ключе тоже видна");
+        assert!(parse_update_keys("коротко").is_err(), "ошибка в ключе не должна отключать проверку");
+        assert!(parse_update_keys("AAAA").is_err());
     }
 
     #[test]

@@ -175,7 +175,8 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          public=$(grep -v '^#' desktop/src-tauri/update-key.pub | tr -d '[:space:]' || true)
+          # По ключу в строке: обычно один, на время замены — старый и новый.
+          public=$(grep -v '^#' desktop/src-tauri/update-key.pub | tr -d ' \t\r' | sed '/^$/d' || true)
           if [ -z "$public" ]; then echo "Открытого ключа в репозитории нет: релиз выходит без подписи обновления."; exit 0; fi
           if [ -z "${UPDATE_SIGNING_KEY:-}" ]; then
             echo "::error::В программу вшит открытый ключ, а секрета UPDATE_SIGNING_KEY в окружении production нет: такое обновление ни у кого не установится."; exit 1
@@ -183,7 +184,7 @@ jobs:
           work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; umask 077
           printf '%s' "$UPDATE_SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$work/key.der"
           actual=$(openssl pkey -inform DER -in "$work/key.der" -pubout -outform DER | tail -c 32 | base64 -w0)
-          if [ "$actual" != "$public" ]; then echo "::error::UPDATE_SIGNING_KEY не подходит к открытому ключу из update-key.pub"; exit 1; fi
+          if ! grep -qxF -- "$actual" <<< "$public"; then echo "::error::UPDATE_SIGNING_KEY не подходит ни к одному открытому ключу из update-key.pub"; exit 1; fi
           for sums in files/*-Setup.exe.sha256; do
             openssl pkeyutl -sign -rawin -keyform DER -inkey "$work/key.der" -in "$sums" -out "$work/sig"
             base64 -w0 "$work/sig" > "$sums.sig"
