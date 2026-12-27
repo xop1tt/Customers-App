@@ -16,5 +16,5 @@ export const WEB_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["crm", "tea
 
 export const settingsAvailable = (id: SettingsSection, web = isWeb): boolean => !web || WEB_SETTINGS.has(id);
 export const moduleAvailable = (id: ModuleId, web = isWeb): boolean => !web || WEB_MODULES.has(id);
-/** Ai — локальная модель на компьютере пользователя. */
+/** Ai — локальная модель на компьютере пользователя и облачные модели, ключи которых хранит приложение. */
 export const aiAvailable = (web = isWeb): boolean => !web;

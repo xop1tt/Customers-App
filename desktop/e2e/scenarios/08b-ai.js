@@ -20,10 +20,35 @@
     eq((await core("hub_load")).ai.model, "e2e-model-a", "модель в сохранённых настройках");
   });
 
+  scenario("ai-cloud", "Ai, облачный провайдер: отказ по ключу ничего не сохраняет, подключение, список моделей, ответ, отключение", async () => {
+    skipIf(!hasCore, "нет ядра Tauri");
+    const base = "https://ai.e2e.example/v1";
+    const connect = (apiKey, baseUrl = base) => ({ provider: "custom", apiKey, baseUrl, folder: null });
+    const denied = await coreFails("cloud_ai_connect", connect("чужой"));
+    check(!/чужой/.test(denied), `ключ попал в текст ошибки: ${denied}`);
+    eq(await core("cloud_ai_state"), [], "после отказа ничего не сохранено");
+    const http = await coreFails("cloud_ai_connect", connect("e2e-model-key", "http://ai.e2e.example/v1"));
+    check(/https/.test(http), `адрес без шифрования: ${http}`);
+    await core("cloud_ai_connect", connect("e2e-model-key"));
+    const state = await core("cloud_ai_state");
+    eq(state.map((c) => c.provider), ["custom"], "подключённый провайдер");
+    check(!JSON.stringify(state).includes("e2e-model-key"), "ядро отдало ключ окну");
+    eq((await core("cloud_ai_models", { provider: "custom" })).map((m) => m.id), ["e2e-model-a", "e2e-model-b"], "список моделей");
+    const reply = await core("cloud_ai_chat", { provider: "custom", body: { model: "e2e-model-a", messages: [{ role: "user", content: "привет" }] } });
+    eq(reply.choices[0].message.content, "Ответ E2E на: привет", "ответ облачной модели");
+    await core("cloud_ai_disconnect", { provider: "custom" });
+    eq(await core("cloud_ai_state"), [], "ключ удалён");
+  });
+
   scenario("ai-ui", "Ai (интерфейс): выдвижной чат без подключённой модели предлагает настроить, остаётся при смене вкладки, настройки Ai открываются", async () => {
     skipIf(!hasCore, "нет ядра Tauri");
     click(await waitFor(() => $$(".rail-btn").find((b) => (b.getAttribute("aria-label") || "").startsWith("Ai")), "модуль Ai"));
     const drawer = await waitFor(() => $("#ai-drawer"), "выдвижной чат Ai");
+    // Вкладки «Облако» и «Локально»: без подключённого провайдера облачная предлагает его подключить.
+    const tab = (name) => $$("[role=tab]", drawer).find((b) => norm(b.textContent) === name);
+    click(await waitFor(() => tab("Облако"), "вкладка «Облако»"));
+    await waitFor(() => /Подключите облачную модель/.test(norm(drawer.innerText)), "предложение подключить облачную модель");
+    click(tab("Локально"));
     await waitFor(() => /Подключите локальную модель|Разговор с помощником/.test(norm(drawer.innerText)), "содержимое чата Ai");
     healthy("в чате Ai");
     await shot("ai-chat");

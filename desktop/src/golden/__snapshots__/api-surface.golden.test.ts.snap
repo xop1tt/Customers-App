@@ -2,14 +2,14 @@
 
 exports[`золотой слепок API > api/index.ts 1`] = `
 {
-  "api": "object{accountPrefs,aiCapabilities,aiChat,aiModels,aiNotify,backupNow,bootInfo,callApps,callPhone,cancelCrm,cancelIntegration,changeCloudEmail,changeCloudPassword,checkUpdates,clearErrorLog,cloudConfirm,cloudFinishReset,cloudRequestReset,cloudResendConfirmation,cloudSetPasswordAfterRecovery,cloudSignIn,cloudSignUp,cloudStats,confirmCloudEmail,connectBitrix,connectNotion,connectOauth,connectWebdav,connectWebhook,crashReportText,crashReports,createPortableKey,crmSentCount,crmState,deleteCloudAccount,deleteLeads,devicePrefs,disconnectCrm,disconnectDrive,doNotDisturb,drivesState,errorLog,exclude,exportFields,exportPortable,exportToCrm,exportToFile,handleAuthUrl,hubLoad,hubSave,importExclusions,importPortable,installUpdate,issueUrl,launchSkip,launchState,leadEvents,listBackups,logEvent,logout,mailForget,mailPreset,mailProviders,mailSave,mailSend,mailState,mailTest,markAllSeen,markSeen,markWhatsNewSeen,moveDatabase,openInMailApp,openUrl,patchAccountPrefs,patchDevicePrefs,pathsInfo,portableState,powerState,prepareUpdate,quitApp,recentReleases,refreshNotion,removeExclusion,removeOauthKey,resendCloudEmailChange,resetSourceMemory,restoreBackup,revealPath,runSearch,saveOauthKey,searchOverview,searchStatus,setArchived,setFavorite,setNote,setNotionMapping,setProfile,setSearchSettings,setUiBusy,setUiLanguage,setVkToken,setZoom,snapshot,stopSearch,syncNow,syncStatus,updateInfo,updateIntervals,uploadBackupToDrive,uploadPortableToDrive,whatsNew,wsAcceptIncoming,wsAcceptInvitation,wsAttachAdd,wsAttachSave,wsAudit,wsCard,wsChat,wsChatPoll,wsCollectionItems,wsCollections,wsConflicts,wsConvertLead,wsCreateWorkspace,wsDeclineIncoming,wsDelete,wsDeleteDepartment,wsDeleteRole,wsDeleteStage,wsDeleteWorkspace,wsDepartments,wsDismissRejected,wsDuplicates,wsExport,wsExportFields,wsHideCollection,wsImportHistory,wsImportPreview,wsImportRead,wsImportRun,wsImportUndo,wsIncoming,wsInvitations,wsInvite,wsLeave,wsList,wsMarket,wsMerge,wsMergeLast,wsMergeUndo,wsPresence,wsRefresh,wsRemoveMember,wsRenameWorkspace,wsReorderCollections,wsResendInvitation,wsResolveConflict,wsRestore,wsRevokeInvitation,wsRoles,wsSave,wsSaveDepartment,wsSaveRole,wsSetLocalDetails,wsSetMemberDepartment,wsSetMemberRole,wsSetRoleScope,wsStageHistory,wsState,wsSwitch,wsSyncNow,wsTeam,wsTransferOwnership,wsUpdateMember,wsUploadLocal}",
+  "api": "object{accountPrefs,aiCapabilities,aiChat,aiModels,aiNotify,backupNow,bootInfo,callApps,callPhone,cancelCrm,cancelIntegration,changeCloudEmail,changeCloudPassword,checkUpdates,clearErrorLog,cloudAiChat,cloudAiConnect,cloudAiDisconnect,cloudAiModels,cloudAiState,cloudConfirm,cloudFinishReset,cloudRequestReset,cloudResendConfirmation,cloudSetPasswordAfterRecovery,cloudSignIn,cloudSignUp,cloudStats,confirmCloudEmail,connectBitrix,connectNotion,connectOauth,connectWebdav,connectWebhook,crashReportText,crashReports,createPortableKey,crmSentCount,crmState,deleteCloudAccount,deleteLeads,devicePrefs,disconnectCrm,disconnectDrive,doNotDisturb,drivesState,errorLog,exclude,exportFields,exportPortable,exportToCrm,exportToFile,handleAuthUrl,hubLoad,hubSave,importExclusions,importPortable,installUpdate,issueUrl,launchSkip,launchState,leadEvents,listBackups,logEvent,logout,mailForget,mailPreset,mailProviders,mailSave,mailSend,mailState,mailTest,markAllSeen,markSeen,markWhatsNewSeen,moveDatabase,openInMailApp,openUrl,patchAccountPrefs,patchDevicePrefs,pathsInfo,portableState,powerState,prepareUpdate,quitApp,recentReleases,refreshNotion,removeExclusion,removeOauthKey,resendCloudEmailChange,resetSourceMemory,restoreBackup,revealPath,runSearch,saveOauthKey,searchOverview,searchStatus,setArchived,setFavorite,setNote,setNotionMapping,setProfile,setSearchSettings,setUiBusy,setUiLanguage,setVkToken,setZoom,snapshot,stopSearch,syncNow,syncStatus,updateInfo,updateIntervals,uploadBackupToDrive,uploadPortableToDrive,whatsNew,wsAcceptIncoming,wsAcceptInvitation,wsAttachAdd,wsAttachSave,wsAudit,wsCard,wsChat,wsChatPoll,wsCollectionItems,wsCollections,wsConflicts,wsConvertLead,wsCreateWorkspace,wsDeclineIncoming,wsDelete,wsDeleteDepartment,wsDeleteRole,wsDeleteStage,wsDeleteWorkspace,wsDepartments,wsDismissRejected,wsDuplicates,wsExport,wsExportFields,wsHideCollection,wsImportHistory,wsImportPreview,wsImportRead,wsImportRun,wsImportUndo,wsIncoming,wsInvitations,wsInvite,wsLeave,wsList,wsMarket,wsMerge,wsMergeLast,wsMergeUndo,wsPresence,wsRefresh,wsRemoveMember,wsRenameWorkspace,wsReorderCollections,wsResendInvitation,wsResolveConflict,wsRestore,wsRevokeInvitation,wsRoles,wsSave,wsSaveDepartment,wsSaveRole,wsSetLocalDetails,wsSetMemberDepartment,wsSetMemberRole,wsSetRoleScope,wsStageHistory,wsState,wsSwitch,wsSyncNow,wsTeam,wsTransferOwnership,wsUpdateMember,wsUploadLocal}",
 }
 `;
 
 exports[`золотой слепок API > api/mock.ts 1`] = `
 {
   "call": "function/2",
-  "hubDemo": "object{blob,caps,models,notified,reply,reset}",
+  "hubDemo": "object{blob,caps,cloud,cloudModels,cloudReply,models,notified,reply,reset}",
   "listen": "function/2",
 }
 `;
@@ -51,7 +51,7 @@ exports[`золотой слепок API > lib/aiTools.ts 1`] = `
   "EVENT_ENTITIES": "array[2]",
   "NAV_SECTIONS": "array[13]",
   "RESPONSIBLE_ENTITIES": "array[5]",
-  "SETTINGS_SECTIONS": "array[12]",
+  "SETTINGS_SECTIONS": "array[13]",
   "SETTING_KEYS": "array[6]",
   "TABLES": "object{activity,company,contact,crm_lead,deal,task}",
   "needsConfirm": "function/2",
@@ -124,6 +124,17 @@ exports[`золотой слепок API > lib/calendar.ts 1`] = `
   "visibleDays": "function/2",
   "weekStart": "function/1",
   "weekdays": "function/0",
+}
+`;
+
+exports[`золотой слепок API > lib/cloudAi.ts 1`] = `
+{
+  "CLOUD_CLOSED_SOURCES": "array[2]",
+  "CLOUD_PROVIDERS": "array[20]",
+  "cloudProvider": "function/1",
+  "cloudTitle": "function/1",
+  "defaultCloud": "function/0",
+  "normalizeCloud": "function/1",
 }
 `;
 
@@ -232,6 +243,7 @@ exports[`золотой слепок API > lib/hub.ts 1`] = `
   "AI_GROUPS": "array[4]",
   "AI_PROVIDERS": "array[5]",
   "defaultAi": "function/0",
+  "defaultHub": "function/0",
   "isLocalUrl": "function/1",
   "normalizeHub": "function/1",
 }
@@ -612,9 +624,23 @@ exports[`золотой слепок API > state/ai.ts 1`] = `
   "AI_TOOLS": "array[16]",
   "answerAction": "function/2",
   "askAi": "function/1",
-  "clearChat": "function/0",
+  "clearChat": "function/1",
   "stopChat": "function/0",
+  "tidyHistory": "function/1",
   "useAi": "function/0",
+}
+`;
+
+exports[`золотой слепок API > state/cloudAi.ts 1`] = `
+{
+  "cloudCaps": "function/2",
+  "connectCloud": "function/4",
+  "disconnectCloud": "function/1",
+  "getCloudAi": "function/0",
+  "isConnected": "function/1",
+  "loadCloudAi": "function/0",
+  "loadCloudModels": "function/1",
+  "useCloudAi": "function/0",
 }
 `;
 
@@ -643,7 +669,10 @@ exports[`золотой слепок API > state/hub.ts 1`] = `
   "getHub": "function/0",
   "loadHub": "function/0",
   "saveAi": "function/1",
+  "saveCloud": "function/1",
+  "setChatKind": "function/1",
   "useAiCaps": "function/0",
+  "useChatCaps": "function/1",
   "useHub": "function/0",
   "useHubSync": "function/0",
 }
