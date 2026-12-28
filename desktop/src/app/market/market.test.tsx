@@ -111,8 +111,8 @@ describe("коннекторы", () => {
     expect(await within(dlg).findByText("Заявка на проверке")).toBeInTheDocument();
     expect(within(dlg).getByRole("button", { name: "Новый коннектор" })).toBeDisabled();
 
-    // Модератор на разделе «Модерация» подтверждает компанию.
-    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
+    // Модератор на разделе «Заявки на добавление» подтверждает компанию.
+    fireEvent.click(within(dlg).getByRole("button", { name: "Заявки на добавление" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки компаний" });
     fireEvent.click(within(queue).getByRole("button", { name: /Подтвердить компанию/ }));
     await confirm("Подтвердить");
@@ -154,7 +154,7 @@ describe("коннекторы", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Новый коннектор" })).toBeNull());
     const mine = await within(dlg).findByRole("list", { name: "Мои коннекторы" });
     expect(await within(mine).findByText("1.0.0: Отправлена на проверку")).toBeInTheDocument();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Заявки на добавление" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки" });
     const row = within(queue).getByText(/Склад онлайн/).closest("li") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Опубликовать" }));
@@ -194,7 +194,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
   it("заявку без проверенной компании нельзя опубликовать, подробности показывают адреса и манифест", async () => {
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Заявки на добавление" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки" });
     const row = within(queue).getByText(/Уведомления в Telegram/).closest("li") as HTMLElement;
     expect(within(row).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
@@ -211,7 +211,7 @@ describe("модерация коннекторов (ADR-095)", () => {
       description: "Показывает остатки товаров на складе прямо в карточке сделки.", category: "other", icon: "📦", website: "https://sklad.example.com",
       support_email: "help@sklad.example.com", version: "1.0.0", manifest: { schema: 1, actions: [{ id: "stock", label: "Остатки", entity: "deal", url: "https://sklad.example.com/{id}" }] } } });
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Заявки на добавление" }));
     const queue = await within(dlg).findByRole("list", { name: "Заявки" });
     const row = within(queue).getByText(/Склад онлайн/).closest("li") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Отклонить" }));
@@ -237,7 +237,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
   it("снятый с каталога коннектор возвращается из вкладки «Снятые с каталога»", async () => {
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Заявки на добавление" }));
     const published = await within(dlg).findByRole("list", { name: "Опубликованные коннекторы" });
     await within(published).findByText("Звонилка");
     const row = within(published).getByText("Звонилка").closest("li") as HTMLElement;
@@ -255,7 +255,7 @@ describe("модерация коннекторов (ADR-095)", () => {
 
   it("модераторы добавляют коллегу по почте и убирают его", async () => {
     const dlg = await openMarketFromMenu();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Модерация" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Заявки на добавление" }));
     fireEvent.click(await within(dlg).findByRole("tab", { name: "Модераторы" }));
     const list = await within(dlg).findByRole("list", { name: "Модераторы" });
     expect(within(list).getByText("moderator@example.com")).toBeInTheDocument();
@@ -268,19 +268,39 @@ describe("модерация коннекторов (ADR-095)", () => {
   });
 });
 
-describe("статусы и раздел «Модерация»", () => {
-  it("раздела «На проверке» нет; у модератора пункт «Модерация» со счётчиком заявок", async () => {
+describe("статусы и раздел «Заявки на добавление»", () => {
+  it("раздела «На проверке» нет; у модератора пункт «Заявки на добавление» со счётчиком заявок", async () => {
     const dlg = await openMarketFromMenu();
     expect(within(dlg).queryByRole("button", { name: "На проверке" })).toBeNull();
-    const item = await within(dlg).findByRole("button", { name: /Модерация/ });
+    const item = await within(dlg).findByRole("button", { name: /Заявки на добавление/ });
     // В демо ждёт решения одна версия («Уведомления в Telegram»).
     await waitFor(() => expect(item.querySelector(".nav-count")?.textContent).toBe("1"));
     fireEvent.click(item);
-    expect(await within(dlg).findByRole("heading", { name: "Модерация" })).toBeInTheDocument();
+    expect(await within(dlg).findByRole("heading", { name: "Заявки на добавление" })).toBeInTheDocument();
     expect(await within(dlg).findByRole("list", { name: "Заявки" })).toBeInTheDocument();
   });
 
-  it("разработчик без прав модератора не видит «Модерация», даже если она была открыта", async () => {
+  it("сбой загрузки очереди показан с «Повторить», а не как «Заявок нет.»", async () => {
+    const { api } = await import("../../api");
+    const real = api.wsMarket.bind(api);
+    let broken = true;
+    const spy = vi.spyOn(api, "wsMarket").mockImplementation(((action: string, args?: Record<string, unknown>) =>
+      broken && action === "market_review_queue" ? Promise.reject({ message: "Нет связи с сервером." }) : real(action as never, args as never)) as typeof api.wsMarket);
+    try {
+      const dlg = await openMarketFromMenu();
+      fireEvent.click(await within(dlg).findByRole("button", { name: /Заявки на добавление/ }));
+      expect(await within(dlg).findByText("Нет связи с сервером.")).toBeInTheDocument();
+      expect(within(dlg).queryByText("Заявок нет.")).toBeNull();
+      broken = false;
+      fireEvent.click(within(dlg).getByRole("button", { name: "Повторить" }));
+      expect(await within(dlg).findByRole("list", { name: "Заявки" })).toBeInTheDocument();
+      expect(within(dlg).queryByText("Нет связи с сервером.")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("разработчик без прав модератора не видит «Заявки на добавление», даже если она была открыта", async () => {
     const { api } = await import("../../api");
     const real = api.wsMarket.bind(api);
     const spy = vi.spyOn(api, "wsMarket").mockImplementation(((action: string, args?: Record<string, unknown>) =>
@@ -290,7 +310,7 @@ describe("статусы и раздел «Модерация»", () => {
       render(<App />);
       const dlg = await screen.findByRole("dialog", { name: "Коннекторы" });
       await waitFor(() => expect(within(dlg).getByRole("heading", { name: "Для разработчиков" })).toBeInTheDocument());
-      expect(within(dlg).queryByRole("button", { name: /Модерация/ })).toBeNull();
+      expect(within(dlg).queryByRole("button", { name: /Заявки на добавление/ })).toBeNull();
       expect(within(dlg).queryByRole("list", { name: "Заявки" })).toBeNull();
     } finally {
       spy.mockRestore();

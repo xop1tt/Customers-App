@@ -1,5 +1,5 @@
 // «Коннекторы» (прежде «Интеграции» и «Маркетплейс»): каталог только из одобренных коннекторов сторонних компаний, установленные в Workspace,
-// «Для разработчиков» (проверка компании, подача коннекторов и их статусы) и «Модерация» (только модераторам платформы).
+// «Для разработчиков» (проверка компании, подача коннекторов и их статусы) и «Заявки на добавление» (модерация, только модераторам платформы).
 // Коннектор работает по манифесту: кнопки в карточках CRM и события на сервер разработчика, без чужого кода. Процесс — как у каталогов
 // приложений Slack, Notion, Discord, ChatGPT: проверенная компания → описание и права → автоматическая проверка → модерация → каталог (ADR-083).
 
@@ -32,7 +32,7 @@ export function Marketplace() {
     if (!page || !cloud) return;
     void api.wsMarket<boolean>("market_is_moderator").then(setModerator, () => setModerator(false));
   }, [page, cloud]);
-  // Счётчик заявок у пункта «Модерация»: компании и версии коннекторов, ждущие решения.
+  // Счётчик заявок у пункта «Заявки на добавление»: компании и версии коннекторов, ждущие решения.
   useEffect(() => {
     if (!cloud || !moderator || page === null) { setPending(0); return; }
     void Promise.all([
@@ -52,10 +52,10 @@ export function Marketplace() {
     return () => document.removeEventListener("keydown", key);
   }, [page]);
   if (!page) return null;
-  // «Модерация» без прав модератора не открывается (адрес мог остаться от прежнего входа).
+  // «Заявки на добавление» без прав модератора не открывается (адрес мог остаться от прежнего входа).
   const shown: MarketPage = page === "moderation" && !moderator ? "developer" : page;
   const go = (p: MarketPage, cat: MarketCategory | null = null) => { setOpenApp(null); setCategory(cat); openMarket(p); };
-  const titles: Record<MarketPage, string> = { catalog: "Каталог", installed: "Установленные", developer: "Для разработчиков", moderation: "Модерация" };
+  const titles: Record<MarketPage, string> = { catalog: "Каталог", installed: "Установленные", developer: "Для разработчиков", moderation: "Заявки на добавление" };
   const items: { id: MarketPage; icon: string }[] = [
     { id: "catalog", icon: "store" },
     { id: "installed", icon: "check" },
@@ -628,7 +628,7 @@ type ModTab = "queues" | "suspended" | "journal" | "moderators";
 function ModerationQueues({ onChanged }: { onChanged: (pending: number) => void }) {
   const [tab, setTab] = useState<ModTab>("queues");
   return (
-    <section className="col" style={{ gap: 16, alignItems: "stretch" }} aria-label="Модерация">
+    <section className="col" style={{ gap: 16, alignItems: "stretch" }} aria-label="Заявки на добавление">
       <span className="faint">Заявки компаний и коннекторов сторонних разработчиков. Опубликовать можно только после автопроверки и проверки компании; отказ требует причины, её увидит разработчик.</span>
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: "queues", label: "Заявки", icon: "shield" },
@@ -647,10 +647,14 @@ function Queues({ onChanged }: { onChanged: (pending: number) => void }) {
   const [rejecting, setRejecting] = useState<MarketReview | null>(null);
   const [rejectingCompany, setRejectingCompany] = useState<MarketCompanyReview | null>(null);
   const [suspend, setSuspend] = useState<MarketApp | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const { apps, reload } = useCatalog(null, "");
+  // Сбой загрузки не выдаётся за пустую очередь: иначе ждущую заявку не заметить.
   const load = () => {
-    void api.wsMarket<MarketReview[]>("market_review_queue").then(setQueue, () => setQueue([]));
-    void api.wsMarket<MarketCompanyReview[]>("market_company_queue").then(setCompanies, () => setCompanies([]));
+    setError(null);
+    const failed = (e: { message?: string }) => setError(e?.message ?? "Список не загрузился.");
+    void api.wsMarket<MarketReview[]>("market_review_queue").then(setQueue, failed);
+    void api.wsMarket<MarketCompanyReview[]>("market_company_queue").then(setCompanies, failed);
   };
   useEffect(load, []);
   useEffect(() => { if (queue && companies) onChanged(queue.length + companies.length); }, [queue, companies]);
@@ -664,28 +668,14 @@ function Queues({ onChanged }: { onChanged: (pending: number) => void }) {
   };
   return (
     <div className="col" style={{ gap: 16, alignItems: "stretch" }}>
-      <h3>Модерация: компании{companies ? ` · ${companies.length}` : ""}</h3>
-      {companies === null ? <Spinner /> : companies.length === 0 ? <div className="faint">Заявок компаний нет.</div> : (
-        <ul className="market-list" aria-label="Заявки компаний">
-          {companies.map((r) => (
-            <li key={r.user_id} className="market-review">
-              <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-                <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
-                  <span className="market-name">{r.company.legal_name}</span>
-                  <span className="faint">{r.company.country} · № {r.company.reg_number} · {r.company.contact_name}, {r.company.contact_email}</span>
-                  <span className="faint">{r.company.website} · {r.company.privacy_url}</span>
-                  {r.account_email && <span className="faint">Учётная запись: {r.account_email}</span>}
-                </div>
-                <Button small icon="x" onClick={() => setRejectingCompany(r)}>Отклонить</Button>
-                <Button small variant="primary" icon="check" aria-label={`Подтвердить компанию ${r.company.legal_name}`} onClick={() => void approveCompany(r)}>Подтвердить</Button>
-              </div>
-              <CheckList checks={checkCompany(r.company)} label="Проверка данных компании" />
-            </li>
-          ))}
-        </ul>
+      {error && (
+        <div className="col" style={{ gap: 8 }}>
+          <Notice tone="warn">{error}</Notice>
+          <div><Button small icon="refresh" onClick={load}>Повторить</Button></div>
+        </div>
       )}
-      <h3>Модерация: коннекторы{queue ? ` · ${queue.length}` : ""}</h3>
-      {queue === null ? <Spinner /> : queue.length === 0 ? <div className="faint">Заявок нет.</div> : (
+      <h3>Коннекторы{queue ? ` · ${queue.length}` : ""}</h3>
+      {queue === null ? (error ? null : <Spinner />) : queue.length === 0 ? <div className="faint">Заявок нет.</div> : (
         <ul className="market-list" aria-label="Заявки">
           {queue.map((r) => {
             const checks = reviewChecks(r);
@@ -713,6 +703,26 @@ function Queues({ onChanged }: { onChanged: (pending: number) => void }) {
               </li>
             );
           })}
+        </ul>
+      )}
+      <h3>Компании{companies ? ` · ${companies.length}` : ""}</h3>
+      {companies === null ? (error ? null : <Spinner />) : companies.length === 0 ? <div className="faint">Заявок компаний нет.</div> : (
+        <ul className="market-list" aria-label="Заявки компаний">
+          {companies.map((r) => (
+            <li key={r.user_id} className="market-review">
+              <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+                <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
+                  <span className="market-name">{r.company.legal_name}</span>
+                  <span className="faint">{r.company.country} · № {r.company.reg_number} · {r.company.contact_name}, {r.company.contact_email}</span>
+                  <span className="faint">{r.company.website} · {r.company.privacy_url}</span>
+                  {r.account_email && <span className="faint">Учётная запись: {r.account_email}</span>}
+                </div>
+                <Button small icon="x" onClick={() => setRejectingCompany(r)}>Отклонить</Button>
+                <Button small variant="primary" icon="check" aria-label={`Подтвердить компанию ${r.company.legal_name}`} onClick={() => void approveCompany(r)}>Подтвердить</Button>
+              </div>
+              <CheckList checks={checkCompany(r.company)} label="Проверка данных компании" />
+            </li>
+          ))}
         </ul>
       )}
       <h3>Опубликованные</h3>
