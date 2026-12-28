@@ -133,7 +133,7 @@ pub fn issue_url(repository: &str, title: &str, body: &str, max_body: usize) -> 
 }
 
 pub fn default_issue_url(title: &str, body: &str) -> String {
-    issue_url(REPOSITORY, title, &issue_body(body), 6000)
+    issue_url(REPOSITORY, &redact_secrets(title), &issue_body(body), 6000)
 }
 
 /// Текст обращения перед отправкой: секреты скрыты, а если в тексте есть отпечаток сбоя, в начало ставится
@@ -197,7 +197,6 @@ pub fn redact_secrets(text: &str) -> String {
             (r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sb_(publishable|secret)_[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b", "<ключ>"),
             (r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}", "<токен>"),
             (r#"(?i)\b(password|passwd|pwd|пароль|token|secret|api[_-]?key|access[_-]?key|authorization)(["']?\s*[:=]\s*)["']?[^\s"',;}]+"#, "$1$2<скрыто>"),
-            (r"\+?\d[\d\s()-]{9,}\d", "<телефон>"),
         ]
         .into_iter()
         .map(|(re, to)| (regex::Regex::new(re).unwrap(), to))
@@ -207,7 +206,58 @@ pub fn redact_secrets(text: &str) -> String {
     for (re, to) in RULES.iter() {
         s = re.replace_all(&s, *to).into_owned();
     }
-    s
+    redact_phones(&s)
+}
+
+/// Скрывает телефоны: с «+» и без, слитно и через пробелы, скобки, точки и любые тире. Любые 10 и больше цифр
+/// подряд считаются телефоном, поэтому вместе с ними скрываются ИНН, метки времени Unix и номера карт. Даты, версии,
+/// адреса памяти, хеши и UUID остаются: без них отчёт бесполезен.
+/// Те же правила у робота сортировки (`.github/scripts/crash_triage.py`), общие примеры для тестов обоих —
+/// `tests/fixtures/report_phones.json`.
+fn redact_phones(text: &str) -> String {
+    use once_cell::sync::Lazy;
+    static RE: Lazy<regex::Regex> = Lazy::new(|| {
+        regex::Regex::new(concat!(
+            r"(?P<keep>",
+            r"\b(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?)?\b",
+            r"|\b20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[-_]?(?:[01]\d|2[0-3])[0-5]\d[0-5]\d\b",
+            r"|\b0x[0-9a-fA-F]+\b",
+            r"|\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b",
+            r"|(?:Отпечаток сбоя|customers-crash): [0-9a-f]{12}\b",
+            r")|(?P<hex>\bh?[0-9a-fA-F]{16,}\b)",
+            r"|(?:\+[^\S\r\n]?)?\(?\d(?:(?:[^\S\r\n]|[().\-\x{2010}-\x{2015}\x{2212}]){0,4}\d){6,}",
+        ))
+        .unwrap()
+    });
+    RE.replace_all(text, |c: &regex::Captures| {
+        let found = &c[0];
+        let keep = c.name("keep").is_some()
+            || match c.name("hex") {
+                Some(_) => found.contains(|ch: char| ch.is_ascii_alphabetic()),
+                None => !looks_like_phone(found),
+            };
+        if keep {
+            found.to_string()
+        } else {
+            "<телефон>".to_string()
+        }
+    })
+    .into_owned()
+}
+
+/// Телефон ли это: `s` — цифры с разделителями, не меньше семи цифр.
+fn looks_like_phone(s: &str) -> bool {
+    use once_cell::sync::Lazy;
+    static LOCAL: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"(?:^|\D)\d{3}[-\x{2010}-\x{2015}\s]\d\d[-\x{2010}-\x{2015}\s]\d\d(?:\D|$)").unwrap());
+    if s.starts_with('+') {
+        return true;
+    }
+    // Версии и дроби: 10.0.26100.1234, 0.8571428571. В телефоне отдельной группы «0» не бывает.
+    if s.chars().all(|c| c.is_numeric() || c == '.') && s.split('.').any(|group| group == "0") {
+        return false;
+    }
+    let digits = s.chars().filter(|c| c.is_numeric()).count();
+    digits >= 10 || (s.chars().count() >= 11 && !s.contains('.')) || LOCAL.is_match(s)
 }
 
 // ------------------------------------------------------------------ паника
@@ -329,10 +379,34 @@ mod tests {
     }
 
     #[test]
+    fn phones_are_redacted_and_debug_numbers_stay() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/report_phones.json")).unwrap();
+        let list = |key: &str| cases[key].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
+        for phone in list("redacted") {
+            assert_eq!(redact_secrets(&phone), "<телефон>", "{phone}");
+            for around in list("around") {
+                let clean = redact_secrets(&around.replace("{}", &phone));
+                assert_eq!(clean, around.replace("{}", "<телефон>"), "{phone}");
+                assert_eq!(redact_secrets(&clean), clean, "повторная очистка ничего не меняет");
+            }
+        }
+        for text in list("kept") {
+            assert_eq!(redact_secrets(&text), text);
+        }
+    }
+
+    #[test]
+    fn issue_title_is_redacted() {
+        let url = default_issue_url("Не звонит 9001234567", "9001234567");
+        assert!(!url.contains("9001234567"), "{url}");
+    }
+
+    #[test]
     fn issue_body_gets_marker_only_with_fingerprint() {
         let b = issue_body("Customers 1.0\nОтпечаток сбоя: 0123456789ab (Вылет)\nпочта a.b@c.io");
         assert!(b.starts_with("<!-- customers-crash: 0123456789ab -->\n"), "{b}");
         assert!(!b.contains("a.b@c.io"));
+        assert!(issue_body("Отпечаток сбоя: 123456789012 (Вылет)").starts_with("<!-- customers-crash: 123456789012 -->"), "отпечаток из одних цифр");
         assert_eq!(issue_body("Просто проблема"), "Просто проблема");
         assert!(!issue_body("Отпечаток сбоя: XYZ").contains("customers-crash"));
     }

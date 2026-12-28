@@ -402,8 +402,6 @@ pub fn crash_reports(core: C<'_>) -> Value {
 /// Текст обращения: версия, система, главное из отчёта и (по настройке) журнал. Личные пути убираются.
 #[tauri::command]
 pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
     let mut text = format!("Customers {}, {} {}\n", core.env.version, std::env::consts::OS, std::env::consts::ARCH);
     // Читаются только отчёты о сбоях из той же папки, что показывает crash_reports, а не любой файл.
     let allowed = reports::find(&core.env.paths.crashes(), None);
@@ -412,7 +410,8 @@ pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
             if let Some(fp) = reports::fingerprint(&file.kind, &raw) {
                 text.push_str(&format!("Отпечаток сбоя: {fp} ({})\n\n", file.kind));
             }
-            text.push_str(&reports::summary(&raw, 4000));
+            // Сначала очистка, потом обрезка: половину телефона или ключа на границе правила бы не узнали.
+            text.push_str(&reports::summary(&redact_report(&raw), 4000));
             text.push('\n');
         }
     }
@@ -423,12 +422,20 @@ pub fn crash_report_text(core: C<'_>, path: Option<String>) -> String {
             text.push_str(&log.join("\n"));
         }
     }
-    reports::redact_secrets(&reports::redact(&text, &home, &user))
+    redact_report(&text)
+}
+
+/// Очистка перед показом и отправкой: домашняя папка, имя пользователя, секреты и контакты.
+fn redact_report(text: &str) -> String {
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
+    reports::redact_secrets(&reports::redact(text, &home, &user))
 }
 
 #[tauri::command]
 pub fn issue_url(title: String, body: String) -> String {
-    reports::default_issue_url(&title, &body)
+    // Журнал в ручном обращении приходит из интерфейса неочищенным.
+    reports::default_issue_url(&redact_report(&title), &redact_report(&body))
 }
 
 #[tauri::command]
