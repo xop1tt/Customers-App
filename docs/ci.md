@@ -22,7 +22,7 @@
 
 **Почему «gate».** У `desktop.yml` и `cloud.yml` нет фильтра путей на уровне workflow: его заменяет задача `changes`. Если PR не трогает `desktop/` (например, обновление pip), тяжёлые задачи пропускаются, а `Desktop gate` всё равно сообщает «успех». Иначе обязательная проверка висела бы в ожидании и PR нельзя было бы слить. Пропущенные матричные задачи отображаются с неразвёрнутым именем, поэтому обязательными делают именно gate, а не отдельные задачи матрицы.
 
-Все workflow используют `permissions: contents: read`; повышенные права только в задачах `release.yml/publish`, `wiki.yml/publish`, `codeql.yml/analyze` и `dependabot-automerge.yml/automerge`. Секреты нужны `release.yml` и облачным `maintenance.yml`, `cloud-backup.yml`, `migrate.yml`; PR из форков их не получают. `pull_request_target` используется один раз (автослияние), код PR там не скачивается и не запускается. Действия закреплены полными SHA, это проверяет `tests/test_workflows.py`. Устаревшие запуски PR отменяются (`concurrency`).
+Все workflow используют `permissions: contents: read`; повышенные права только в задачах `release.yml/publish` (релиз и свидетельство о происхождении файлов, ADR-119), `wiki.yml/publish`, `codeql.yml/analyze` и `dependabot-automerge.yml/automerge`. Секреты нужны `release.yml` и облачным `maintenance.yml`, `cloud-backup.yml`, `migrate.yml`; PR из форков их не получают. `pull_request_target` используется один раз (автослияние), код PR там не скачивается и не запускается. Действия закреплены полными SHA, это проверяет `tests/test_workflows.py`. Устаревшие запуски PR отменяются (`concurrency`).
 
 ## Dependabot
 

@@ -583,184 +583,275 @@ input
 Скрыть неподходящие
 grid «Список лидов»
   row
-    button Название
-    button Тип
-    button Источник
-    button Оценка
-    button Найден
+    columnheader
+      Избранное
+    columnheader
+      button Название
+    columnheader
+      button Тип
+    columnheader
+      button Источник
+    columnheader
+      button Оценка
+    columnheader
+      button Найден
   row
-    button «В избранное»
-    Заказ из канала №5: нужен сайт-визитка
-    12 000 ₽ · Москва
-    Заказ
-    Telegram-каналы
-    88
-    10 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Заказ из канала №5: нужен сайт-визитка
+      12 000 ₽ · Москва
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      88
+    gridcell 10 нояб.
   row
-    button «В избранное»
-    «Новый»
-    Нужен сайт для кофейни с онлайн-меню
-    25 000 ₽
-    Заказ
-    RSS-ленты
-    88
-    11:00
+    gridcell
+      button «В избранное»
+    gridcell
+      img «Новый»
+      Нужен сайт для кофейни с онлайн-меню
+      25 000 ₽
+    gridcell
+      Заказ
+    gridcell RSS-ленты
+    gridcell
+      88
+    gridcell 11:00
   row
-    button «В избранное»
-    Заказ из канала №9: нужен сайт-визитка
-    16 000 ₽ · Москва
-    Заказ
-    Telegram-каналы
-    86
-    8 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Заказ из канала №9: нужен сайт-визитка
+      16 000 ₽ · Москва
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      86
+    gridcell 8 нояб.
   row
-    button «В избранное»
-    Организация №13
-    Москва
-    Организация
-    OpenStreetMap
-    84
-    6 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Организация №13
+      Москва
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      84
+    gridcell 6 нояб.
   row
-    button «Убрать из избранного»
-    «Новый»
-    Студия красоты «Лаванда»
-    ул. Баумана, 44 · Казань
-    Организация
-    OpenStreetMap
-    84
-    10:00
+    gridcell
+      button «Убрать из избранного»
+    gridcell
+      img «Новый»
+      Студия красоты «Лаванда»
+      ул. Баумана, 44 · Казань
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      84
+    gridcell 10:00
   row
-    button «В избранное»
-    Интеграция CRM с сайтом
-    60 000 ₽
-    Заказ
-    RSS-ленты
-    81
-    Вчера, 15:00
+    gridcell
+      button «В избранное»
+    gridcell
+      Интеграция CRM с сайтом
+      60 000 ₽
+    gridcell
+      Заказ
+    gridcell RSS-ленты
+    gridcell
+      81
+    gridcell Вчера, 15:00
   row
-    button «В избранное»
-    Стоматология «Белый зуб»
-    пр. Ямашева, 36 · Казань
-    Организация
-    OpenStreetMap
-    77
-    11 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Стоматология «Белый зуб»
+      пр. Ямашева, 36 · Казань
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      77
+    gridcell 11 нояб.
   row
-    button «В избранное»
-    «Новый»
-    Разработка Telegram-бота для записи клиентов
-    40 000 ₽
-    Заказ
-    Telegram-каналы
-    74
-    06:00
+    gridcell
+      button «В избранное»
+    gridcell
+      img «Новый»
+      Разработка Telegram-бота для записи клиентов
+      40 000 ₽
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      74
+    gridcell 06:00
   row
-    button «В избранное»
-    Организация №4
-    Казань
-    Организация
-    OpenStreetMap
-    71
-    10 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Организация №4
+      Казань
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      71
+    gridcell 10 нояб.
   row
-    button «В избранное»
-    «Новый»
-    Танцевальная школа «Ритм»
-    ул. Пушкина, 12 · Казань
-    Организация
-    OpenStreetMap
-    71
-    01:00
+    gridcell
+      button «В избранное»
+    gridcell
+      img «Новый»
+      Танцевальная школа «Ритм»
+      ул. Пушкина, 12 · Казань
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      71
+    gridcell 01:00
   row
-    button «В избранное»
-    Заказ из канала №8: нужен сайт-визитка
-    15 000 ₽ · Казань
-    Заказ
-    Telegram-каналы
-    69
-    9 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Заказ из канала №8: нужен сайт-визитка
+      15 000 ₽ · Казань
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      69
+    gridcell 9 нояб.
   row
-    button «В избранное»
-    Заказ из канала №12: нужен сайт-визитка
-    19 000 ₽ · Казань
-    Заказ
-    Telegram-каналы
-    67
-    7 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Заказ из канала №12: нужен сайт-визитка
+      19 000 ₽ · Казань
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      67
+    gridcell 7 нояб.
   row
-    button «В избранное»
-    «Новый»
-    Кофейня «Зерно»
-    Невский пр., 71 · Санкт-Петербург
-    Организация
-    OpenStreetMap
-    66
-    Вчера, 16:00
+    gridcell
+      button «В избранное»
+    gridcell
+      img «Новый»
+      Кофейня «Зерно»
+      Невский пр., 71 · Санкт-Петербург
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      66
+    gridcell Вчера, 16:00
   row
-    button «В избранное»
-    Цветочный магазин «Флора»
-    ул. Рубинштейна, 20 · Санкт-Петербург
-    Организация
-    OpenStreetMap
-    61
-    11 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Цветочный магазин «Флора»
+      ул. Рубинштейна, 20 · Санкт-Петербург
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      61
+    gridcell 11 нояб.
   row
-    button «В избранное»
-    Доработка интернет-магазина на Tilda
-    15 000 ₽
-    Заказ
-    RSS-ленты
-    55
-    01:00
+    gridcell
+      button «В избранное»
+    gridcell
+      Доработка интернет-магазина на Tilda
+      15 000 ₽
+    gridcell
+      Заказ
+    gridcell RSS-ленты
+    gridcell
+      55
+    gridcell 01:00
   row
-    button «В избранное»
-    Заказ из канала №3: нужен сайт-визитка
-    10 000 ₽ · Москва
-    Заказ
-    Telegram-каналы
-    54
-    11 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Заказ из канала №3: нужен сайт-визитка
+      10 000 ₽ · Москва
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      54
+    gridcell 11 нояб.
   row
-    button «В избранное»
-    Организация №7
-    Москва
-    Организация
-    OpenStreetMap
-    52
-    9 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Организация №7
+      Москва
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      52
+    gridcell 9 нояб.
   row
-    button «В избранное»
-    Автосервис «Мотор»
-    ул. Декабристов, 85 · Казань
-    Организация
-    OpenStreetMap
-    52
-    Вчера, 07:00
+    gridcell
+      button «В избранное»
+    gridcell
+      Автосервис «Мотор»
+      ул. Декабристов, 85 · Казань
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      52
+    gridcell Вчера, 07:00
   row
-    button «В избранное»
-    Заказ из канала №11: нужен сайт-визитка
-    18 000 ₽ · Москва
-    Заказ
-    Telegram-каналы
-    50
-    7 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Заказ из канала №11: нужен сайт-визитка
+      18 000 ₽ · Москва
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      50
+    gridcell 7 нояб.
   row
-    button «В избранное»
-    Лендинг для автосервиса
-    18 000 ₽
-    Заказ
-    Telegram-каналы
-    47
-    Вчера, 20:00
+    gridcell
+      button «В избранное»
+    gridcell
+      Лендинг для автосервиса
+      18 000 ₽
+    gridcell
+      Заказ
+    gridcell Telegram-каналы
+    gridcell
+      47
+    gridcell Вчера, 20:00
   row
-    button «В избранное»
-    Языковая школа «Полиглот»
-    Ленинский пр., 15 · Москва
-    Организация
-    OpenStreetMap
-    44
-    10 нояб.
+    gridcell
+      button «В избранное»
+    gridcell
+      Языковая школа «Полиглот»
+      Ленинский пр., 15 · Москва
+    gridcell
+      Организация
+    gridcell OpenStreetMap
+    gridcell
+      44
+    gridcell 10 нояб.
 27 лидов
 Последний поиск: 10:30
 Ctrl +A выбрать всё"
@@ -1052,7 +1143,7 @@ exports[`золотые экраны > Настройки 1`] = `
     Стандартный (100%)
   Анимации
   Плавные переходы и появление окон.
-  switch
+  switch «Анимации»
   Акцентный цвет
   Задаётся каждому элементу ниже отдельно. Графики в «Отчётах» сохраняют свои цвета.
   button

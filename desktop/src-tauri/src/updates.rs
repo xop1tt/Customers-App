@@ -29,6 +29,7 @@ pub enum UpdateError {
     NoInstaller,
     NoChecksum,
     ChecksumMismatch,
+    BadSignature,
     CannotInstall(String),
     NotEnoughSpace(String),
     Network(String),
@@ -41,6 +42,7 @@ impl std::fmt::Display for UpdateError {
             UpdateError::NoInstaller => f.write_str("В релизе нет установщика для этой системы"),
             UpdateError::NoChecksum => f.write_str("В релизе нет контрольной суммы установщика, установка небезопасна"),
             UpdateError::ChecksumMismatch => f.write_str("Контрольная сумма скачанного файла не совпала: файл повреждён или подменён"),
+            UpdateError::BadSignature => f.write_str("У обновления нет верной подписи разработчика, установка небезопасна"),
             UpdateError::CannotInstall(why) => write!(f, "Не удалось установить обновление: {why}"),
             UpdateError::NotEnoughSpace(why) | UpdateError::Network(why) => f.write_str(why),
         }
@@ -121,6 +123,11 @@ impl ReleaseInfo {
         let want = format!("{}.sha256", installer.name);
         self.assets.iter().find(|a| a.name == want)
     }
+    /// Подпись файла .sha256 (base64), её делает release.yml.
+    pub fn signature_for(&self, installer: &ReleaseAsset) -> Option<&ReleaseAsset> {
+        let want = format!("{}.sha256.sig", installer.name);
+        self.assets.iter().find(|a| a.name == want)
+    }
     /// Установщик Windows: Customers-…-Windows-x64-Setup.exe. Файлы старых Beta-сборок (Customers-Beta-…) и образы
     /// macOS (.dmg) прежних релизов не устанавливаются.
     pub fn installer(&self) -> Option<&ReleaseAsset> {
@@ -140,6 +147,8 @@ pub struct AvailableUpdate {
     pub installer: ReleaseAsset,
     /// Файл .sha256 рядом с установщиком (запасной способ, если GitHub не прислал digest).
     pub checksum_file: Option<ReleaseAsset>,
+    /// Подпись файла .sha256; обязательна, если в программу вшит открытый ключ.
+    pub signature_file: Option<ReleaseAsset>,
 }
 
 impl AvailableUpdate {
@@ -164,6 +173,7 @@ pub fn update_from(release: &ReleaseInfo, current: &AppVersion) -> Option<Availa
     let version = AppVersion::parse(&release.tag_name).filter(|v| current < v)?;
     let installer = release.installer()?.clone();
     let checksum_file = release.checksum_for(&installer).cloned();
+    let signature_file = release.signature_for(&installer).cloned();
     Some(AvailableUpdate {
         version: version.clone(),
         title: release.name.clone().unwrap_or_else(|| format!("Customers {version}")),
@@ -171,6 +181,7 @@ pub fn update_from(release: &ReleaseInfo, current: &AppVersion) -> Option<Availa
         page: release.html_url.clone(),
         installer,
         checksum_file,
+        signature_file,
     })
 }
 
@@ -265,30 +276,82 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
+// ------------------------------------------------------------------ подпись
+
+/// Открытый ключ разработчика. Закрытый лежит только в окружении `production` на GitHub, поэтому тот, кто подменит
+/// файлы релиза, но не доберётся до ключа, обновить программу у людей не сможет.
+const UPDATE_KEY_FILE: &str = include_str!("../update-key.pub");
+
+/// Ключи из файла update-key.pub, по одному в строке: обычно один, на время замены — старый и новый.
+/// Пусто — ключа ещё нет; Err — ключ записан с ошибкой.
+pub fn parse_update_keys(text: &str) -> Result<Vec<[u8; 32]>, UpdateError> {
+    use base64::Engine;
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|line| {
+            let raw = base64::engine::general_purpose::STANDARD.decode(line).map_err(|_| UpdateError::BadSignature)?;
+            raw.try_into().map_err(|_| UpdateError::BadSignature)
+        })
+        .collect()
+}
+
+/// Проверяет подпись файла .sha256 и возвращает сумму из него. Имя установщика в подписанном файле содержит версию:
+/// старый, но верно подписанный файл нельзя выдать за новый релиз.
+fn signed_digest(update: &AvailableUpdate, sums: &[u8], signature: &str, keys: &[[u8; 32]]) -> Result<String, UpdateError> {
+    use base64::Engine;
+    let sig = base64::engine::general_purpose::STANDARD.decode(signature.trim()).map_err(|_| UpdateError::BadSignature)?;
+    if !keys.iter().any(|key| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(sums, &sig).is_ok()) {
+        return Err(UpdateError::BadSignature);
+    }
+    let text = std::str::from_utf8(sums).map_err(|_| UpdateError::BadSignature)?;
+    let mut words = text.split_whitespace();
+    let (Some(hash), Some(name), None) = (words.next(), words.next(), words.next()) else { return Err(UpdateError::BadSignature) };
+    let version = name.strip_prefix("Customers-v").and_then(|r| r.strip_suffix("-Windows-x64-Setup.exe")).and_then(AppVersion::parse);
+    if !is_sha256(hash) || name != update.installer.name || version.as_ref() != Some(&update.version) {
+        return Err(UpdateError::BadSignature);
+    }
+    Ok(hash.to_lowercase())
+}
+
 // ------------------------------------------------------------------ скачивание
 
-/// Скачивает установщик в `dir/<версия>/`, сверяет SHA-256. Без контрольной суммы не скачивает.
+async fn small_file(asset: &ReleaseAsset, t: &dyn HttpTransport) -> Result<Option<Vec<u8>>, UpdateError> {
+    let req = HttpRequest {
+        method: "GET".into(),
+        url: asset.download_url.clone(),
+        headers: vec![("User-Agent".into(), user_agent("updater"))],
+        body: None,
+        timeout: 30.0,
+    };
+    let r = t.send_limited(req, 64 * 1024).await?;
+    Ok((r.status < 400).then_some(r.data))
+}
+
+/// Скачивает установщик в `dir/<версия>/`, сверяет подпись (если в программу вшит ключ) и SHA-256.
+/// Без контрольной суммы не скачивает.
 /// Папка `dir` очищается: старые и недокачанные версии не копятся.
 pub async fn download(update: &AvailableUpdate, dir: &Path, t: &dyn HttpTransport, sleeper: &Sleeper) -> Result<PathBuf, UpdateError> {
-    // Сумма: digest от GitHub, иначе файл .sha256 из релиза.
-    let mut expected = update.expected_digest();
-    if expected.is_none() {
-        if let Some(sum) = &update.checksum_file {
-            let r = t
-                .send(HttpRequest {
-                    method: "GET".into(),
-                    url: sum.download_url.clone(),
-                    headers: vec![("User-Agent".into(), user_agent("updater"))],
-                    body: None,
-                    timeout: 30.0,
-                })
-                .await?;
-            if r.status < 400 {
-                expected = parse_checksum_file(&r.text());
+    download_with_keys(update, dir, t, sleeper, &parse_update_keys(UPDATE_KEY_FILE)?).await
+}
+
+async fn download_with_keys(update: &AvailableUpdate, dir: &Path, t: &dyn HttpTransport, sleeper: &Sleeper, keys: &[[u8; 32]]) -> Result<PathBuf, UpdateError> {
+    let expected = if !keys.is_empty() {
+        // Ключ есть: верим только сумме, которую подписал разработчик.
+        let (Some(sum), Some(sig)) = (&update.checksum_file, &update.signature_file) else { return Err(UpdateError::BadSignature) };
+        let sums = small_file(sum, t).await?.ok_or(UpdateError::NoChecksum)?;
+        let sig = small_file(sig, t).await?.ok_or(UpdateError::BadSignature)?;
+        signed_digest(update, &sums, &String::from_utf8_lossy(&sig), keys)?
+    } else {
+        // Сумма: digest от GitHub, иначе файл .sha256 из релиза.
+        let mut expected = update.expected_digest();
+        if expected.is_none() {
+            if let Some(sum) = &update.checksum_file {
+                expected = small_file(sum, t).await?.and_then(|b| parse_checksum_file(&String::from_utf8_lossy(&b)));
             }
         }
-    }
-    let expected = expected.ok_or(UpdateError::NoChecksum)?;
+        expected.ok_or(UpdateError::NoChecksum)?
+    };
 
     let mut data = None;
     for attempt in 1..=3u32 {
@@ -330,6 +393,20 @@ pub struct StagedRecord {
     pub path: String,
     pub title: String,
     pub notes: String,
+    /// Сумма проверенного файла: перед запуском сверяется ещё раз. В записях до ADR-119 её нет.
+    #[serde(default)]
+    pub sha256: String,
+}
+
+impl StagedRecord {
+    /// Файл лежит на диске, возможно, несколько дней: перед запуском убеждаемся, что он тот же самый.
+    pub fn verify_file(&self) -> Result<(), UpdateError> {
+        match sha256_file(Path::new(&self.path)) {
+            Ok(sum) if is_sha256(&self.sha256) && sum == self.sha256 => Ok(()),
+            Ok(_) => Err(UpdateError::ChecksumMismatch),
+            Err(e) => Err(UpdateError::CannotInstall(e.to_string())),
+        }
+    }
 }
 
 /// Параметры тихой установки Inno Setup. RELAUNCH сообщает установщику, что приложение нужно открыть снова.
@@ -696,6 +773,87 @@ mod tests {
         assert_eq!(download(&none, dir.path(), FakeTransport::new(vec![]).as_ref(), &no_sleep()).await.unwrap_err(), UpdateError::NoChecksum);
         let t = FakeTransport::new(vec![Ok(HttpResponse::new(404, ""))]);
         assert_eq!(download(&u, dir.path(), t.as_ref(), &no_sleep()).await.unwrap_err(), UpdateError::BadResponse(404));
+    }
+
+    fn signer(seed: u8) -> (ring::signature::Ed25519KeyPair, [u8; 32]) {
+        use ring::signature::KeyPair;
+        let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap();
+        let public = pair.public_key().as_ref().try_into().unwrap();
+        (pair, public)
+    }
+
+    fn signed(pair: &ring::signature::Ed25519KeyPair, text: &str) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(pair.sign(text.as_bytes()))
+    }
+
+    #[tokio::test]
+    async fn with_a_key_only_signed_updates_are_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = b"INSTALLER-BYTES".to_vec();
+        let (pair, key) = signer(7);
+        let mut u = update_with(&data, true);
+        let name = u.installer.name.clone();
+        let reply = |s: &str| Ok(HttpResponse::new(200, s.to_string()));
+        let sums = format!("{}  {name}\r\n", sha256_hex(&data));
+
+        // Подписи в релизе нет: верная сумма от GitHub не спасает, установщик даже не скачивается.
+        let t = FakeTransport::new(vec![]);
+        assert_eq!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap_err(), UpdateError::BadSignature);
+        assert!(t.urls().is_empty());
+
+        u.signature_file =
+            Some(ReleaseAsset { name: format!("{name}.sha256.sig"), download_url: "https://github.com/dl/sig".into(), size: None, digest: None });
+        let t = FakeTransport::new(vec![reply(&sums), reply(&format!("{}\n", signed(&pair, &sums))), Ok(HttpResponse::new(200, data.clone()))]);
+        let path = download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), data);
+
+        let old = format!("{}  Customers-v1.1.0-Windows-x64-Setup.exe\n", sha256_hex(&data));
+        for (sums, sig, why) in [
+            (sums.clone(), signed(&signer(8).0, &sums), "чужой ключ"),
+            (sums.replace("  ", " "), signed(&pair, &sums), "подписан другой текст"),
+            (old.clone(), signed(&pair, &old), "подпись от прежней версии"),
+            (sums.clone(), "мусор".into(), "не подпись"),
+        ] {
+            let t = FakeTransport::new(vec![reply(&sums), reply(&sig)]);
+            assert_eq!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap_err(), UpdateError::BadSignature, "{why}");
+        }
+
+        // Замена ключа: программа знает старый и новый, подходит подпись любым из них.
+        let (new_pair, new_key) = signer(9);
+        for pair in [&pair, &new_pair] {
+            let t = FakeTransport::new(vec![reply(&sums), reply(&signed(pair, &sums)), Ok(HttpResponse::new(200, data.clone()))]);
+            assert!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key, new_key]).await.is_ok());
+        }
+
+        // Подпись верная, но сам файл подменён.
+        let t = FakeTransport::new(vec![reply(&sums), reply(&signed(&pair, &sums)), reply("подмена")]);
+        assert_eq!(download_with_keys(&u, dir.path(), t.as_ref(), &no_sleep(), &[key]).await.unwrap_err(), UpdateError::ChecksumMismatch);
+    }
+
+    #[test]
+    fn update_key_file_is_valid() {
+        use base64::Engine;
+        assert!(parse_update_keys(UPDATE_KEY_FILE).is_ok(), "в update-key.pub записан не ключ");
+        assert!(parse_update_keys("# только пояснение\n\n").unwrap().is_empty());
+        let line = base64::engine::general_purpose::STANDARD.encode([5u8; 32]);
+        assert_eq!(parse_update_keys(&format!("# ключ\r\n{line}\r\n")).unwrap(), [[5u8; 32]]);
+        assert!(parse_update_keys(&format!("{line}\nкоротко")).is_err(), "ошибка во втором ключе тоже видна");
+        assert!(parse_update_keys("коротко").is_err(), "ошибка в ключе не должна отключать проверку");
+        assert!(parse_update_keys("AAAA").is_err());
+    }
+
+    #[test]
+    fn staged_file_is_checked_again_before_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Setup.exe");
+        std::fs::write(&file, b"good").unwrap();
+        let rec = StagedRecord { version: "1.2.0".into(), path: file.display().to_string(), title: "t".into(), notes: "n".into(), sha256: sha256_hex(b"good") };
+        assert_eq!(rec.verify_file(), Ok(()));
+        std::fs::write(&file, b"evil").unwrap();
+        assert_eq!(rec.verify_file(), Err(UpdateError::ChecksumMismatch));
+        let old: StagedRecord = serde_json::from_str(r#"{"version":"1.2.0","path":"x","title":"t","notes":"n"}"#).unwrap();
+        assert!(old.verify_file().is_err(), "запись прежней версии без суммы не запускается");
     }
 
     #[tokio::test]

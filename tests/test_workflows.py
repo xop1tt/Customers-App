@@ -1,4 +1,5 @@
 """Статический аудит GitHub Actions: закреплённые SHA, минимальные права, защита от параллельных запусков."""
+import base64
 import re
 from pathlib import Path
 
@@ -368,6 +369,60 @@ def test_release_publish_rejects_commits_outside_main(tmp_path):
 
     assert run(main_sha) == 0
     assert run(feature_sha) == 1
+
+
+def _sign_step():
+    steps = load("release.yml")["jobs"]["publish"]["steps"]
+    return next(s for s in steps if s.get("name") == "Sign the update")
+
+
+def test_release_signs_updates_when_a_key_is_present(tmp_path):
+    # ADR-119: закрытый ключ виден только публикации; несовпавшая пара или забытый секрет останавливают релиз.
+    if not shutil.which("bash") or not shutil.which("openssl"):
+        pytest.skip("нужны bash и openssl")
+    step = _sign_step()
+    assert step["env"] == {"UPDATE_SIGNING_KEY": "${{ secrets.UPDATE_SIGNING_KEY }}"}
+    assert "UPDATE_SIGNING_KEY" not in str(load("release.yml")["jobs"]["windows"])
+
+    def make_key(name):
+        der = tmp_path / name
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-outform", "DER", "-out", str(der)], check=True, capture_output=True)
+        public = subprocess.run(["openssl", "pkey", "-inform", "DER", "-in", str(der), "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+        return base64.b64encode(der.read_bytes()).decode(), base64.b64encode(public[-32:]).decode(), public
+
+    secret, public, public_der = make_key("one.der")
+    other, other_public, _ = make_key("two.der")
+    key_file = tmp_path / "desktop/src-tauri/update-key.pub"
+    key_file.parent.mkdir(parents=True)
+    (tmp_path / "files").mkdir()
+    sums = tmp_path / "files/Customers-v1.2.3-Windows-x64-Setup.exe.sha256"
+    sums.write_bytes(b"ab" * 32 + b"  Customers-v1.2.3-Windows-x64-Setup.exe\r\n")
+    signature = tmp_path / "files/Customers-v1.2.3-Windows-x64-Setup.exe.sha256.sig"
+
+    def run(public_text, key):
+        key_file.write_text(f"# пояснение\n{public_text}\n", encoding="utf-8")
+        return subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, env={**os.environ, "UPDATE_SIGNING_KEY": key}, capture_output=True, text=True).returncode
+
+    assert run("", "") == 0 and not signature.exists()
+    assert run(public, "") == 1 and not signature.exists()
+    assert run(public, other) == 1 and not signature.exists()
+    # Замена ключа: в файле старый и новый, подписать можно любым из них.
+    assert run(f"{public}\n{other_public}", other) == 0
+    assert run(public, secret) == 0
+    (tmp_path / "pub.der").write_bytes(public_der)
+    (tmp_path / "sig").write_bytes(base64.b64decode(signature.read_text()))
+    check = subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", str(tmp_path / "pub.der"), "-in", str(sums), "-sigfile", str(tmp_path / "sig")], capture_output=True)
+    assert check.returncode == 0
+
+
+def test_release_ships_notices_sbom_and_provenance():
+    wf = load("release.yml")
+    build = " ".join(s.get("run", "") for s in wf["jobs"]["windows"]["steps"])
+    assert "node scripts/licenses.cjs" in build and "THIRD-PARTY-NOTICES.txt dist-installer" in build
+    publish = wf["jobs"]["publish"]
+    assert publish["permissions"] == {"contents": "write", "actions": "read", "id-token": "write", "attestations": "write"}
+    names = [s.get("name") for s in publish["steps"]]
+    assert names.index("Sign the update") < names.index("Attest where the files come from") < names.index("Publish release")
 
 
 def test_ci_runs_core_tests_and_release_check():

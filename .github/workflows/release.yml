@@ -90,6 +90,15 @@ jobs:
           Copy-Item src-tauri/target/release/customers.exe dist-installer/Customers.exe
           "{0:N1} МБ" -f ((Get-Item dist-installer/Customers.exe).Length / 1MB)
 
+      # Тексты лицензий чужих компонентов ставятся вместе с программой, список состава (SBOM) прикладывается к релизу.
+      - name: Third-party notices and SBOM
+        run: |
+          node scripts/licenses.cjs notices
+          if ($LASTEXITCODE -ne 0) { throw "licenses.cjs завершился с кодом $LASTEXITCODE" }
+          Copy-Item notices/THIRD-PARTY-NOTICES.txt dist-installer/
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          Copy-Item notices/customers.cdx.json "artifacts/Customers-v$env:VERSION-SBOM.cdx.json"
+
       - name: Install Inno Setup
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
@@ -115,6 +124,7 @@ jobs:
           path: |
             desktop/artifacts/Customers-v*-Windows-x64-Setup.exe
             desktop/artifacts/Customers-v*-Windows-x64-Setup.exe.sha256
+            desktop/artifacts/Customers-v*-SBOM.cdx.json
           if-no-files-found: error
           retention-days: 14
 
@@ -130,6 +140,8 @@ jobs:
     permissions:
       contents: write # только для создания релиза и загрузки файлов
       actions: read # чтобы скачать собранные файлы из этого же запуска
+      id-token: write # подпись свидетельства о происхождении файлов
+      attestations: write # запись этого свидетельства
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -139,7 +151,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          sparse-checkout: .github/release-notes
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/release-notes/
+            /desktop/src-tauri/update-key.pub
 
       # Дёшево и безопасно: релиз можно выпустить только из коммита, который уже в main.
       - name: The commit is on main
@@ -152,6 +167,34 @@ jobs:
         run: |
           gh run download "${{ github.run_id }}" --name release-windows --dir files --repo "$GITHUB_REPOSITORY"
           ls -l files
+
+      # Подпись обновления (ADR-119): программа с вшитым открытым ключом ставит только подписанные файлы.
+      # Закрытый ключ — секрет окружения production, сборке он не виден.
+      - name: Sign the update
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          # По ключу в строке: обычно один, на время замены — старый и новый.
+          public=$(grep -v '^#' desktop/src-tauri/update-key.pub | tr -d ' \t\r' | sed '/^$/d' || true)
+          if [ -z "$public" ]; then echo "Открытого ключа в репозитории нет: релиз выходит без подписи обновления."; exit 0; fi
+          if [ -z "${UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::В программу вшит открытый ключ, а секрета UPDATE_SIGNING_KEY в окружении production нет: такое обновление ни у кого не установится."; exit 1
+          fi
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; umask 077
+          printf '%s' "$UPDATE_SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$work/key.der"
+          actual=$(openssl pkey -inform DER -in "$work/key.der" -pubout -outform DER | tail -c 32 | base64 -w0)
+          if ! grep -qxF -- "$actual" <<< "$public"; then echo "::error::UPDATE_SIGNING_KEY не подходит ни к одному открытому ключу из update-key.pub"; exit 1; fi
+          for sums in files/*-Setup.exe.sha256; do
+            openssl pkeyutl -sign -rawin -keyform DER -inkey "$work/key.der" -in "$sums" -out "$work/sig"
+            base64 -w0 "$work/sig" > "$sums.sig"
+          done
+
+      # Любой может проверить, что файл собран этим workflow из этого репозитория: gh attestation verify <файл> -R <репозиторий>.
+      - name: Attest where the files come from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: files/*
 
       - name: Publish release
         run: |

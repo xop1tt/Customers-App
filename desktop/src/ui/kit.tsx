@@ -54,9 +54,13 @@ interface SwitchProps {
   disabled?: boolean;
   label?: string;
 }
+/** Заголовок строки настроек: им называется переключатель, у которого своего названия нет. */
+const RowTitle = createContext<string | undefined>(undefined);
+
 export function Switch({ checked, onChange, disabled, label }: SwitchProps) {
+  const row = useContext(RowTitle);
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className={`switch${checked ? " on" : ""}`} onClick={() => onChange(!checked)}>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label ?? row} disabled={disabled} className={`switch${checked ? " on" : ""}`} onClick={() => onChange(!checked)}>
       <span className="switch-knob" />
     </button>
   );
@@ -182,6 +186,7 @@ interface SelectProps<T extends string | number> {
   label?: string;
 }
 export function Select<T extends string | number>({ value, options, onChange, width, small, placeholder, disabled, label }: SelectProps<T>) {
+  const row = useContext(RowTitle);
   const ref = useRef<HTMLButtonElement>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [hot, setHot] = useState(0);
@@ -204,6 +209,7 @@ export function Select<T extends string | number>({ value, options, onChange, wi
         aria-haspopup="listbox"
         aria-expanded={!!rect}
         aria-label={label}
+        aria-description={label ? current?.label : row}
         onClick={() => (rect ? close() : open())}
         onKeyDown={(e) => {
           if (rect) {
@@ -218,10 +224,10 @@ export function Select<T extends string | number>({ value, options, onChange, wi
         <Icon name="chevronDown" size={13} />
       </button>
       {rect && (
-        <Popover anchor={rect} onClose={close} minWidth="anchor" ignore={ref.current} className="popover-list" role="listbox">
-          <ul className="list-options">
+        <Popover anchor={rect} onClose={close} minWidth="anchor" ignore={ref.current} className="popover-list" role="listbox" label={label ?? row ?? "Варианты"}>
+          <ul className="list-options" role="presentation">
             {options.map((o, i) => (
-              <li key={String(o.value)}>
+              <li key={String(o.value)} role="presentation">
                 <button type="button" role="option" aria-selected={o.value === value} className={`option${i === hot ? " hot" : ""}${o.value === value ? " sel" : ""}`} onPointerEnter={() => setHot(i)} onClick={() => pick(o)}>
                   <span className="menu-icon">{o.value === value ? <Icon name="check" size={13} /> : null}</span>
                   {o.lead && <span className="select-lead">{o.lead}</span>}
@@ -329,7 +335,7 @@ export function SettingRow({ title, hint, children, stack, isNew }: { title: Rea
         <div className="srow-title">{title}<NewBadge id={isNew} /></div>
         {hint && <div className="srow-hint">{hint}</div>}
       </div>
-      {children != null && <div className="srow-ctl">{children}</div>}
+      {children != null && <div className="srow-ctl"><RowTitle.Provider value={typeof title === "string" ? title : undefined}>{children}</RowTitle.Provider></div>}
     </div>
   );
 }

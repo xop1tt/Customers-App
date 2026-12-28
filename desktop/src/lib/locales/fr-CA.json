@@ -12,6 +12,7 @@
  "В связанной карточке нет почты: адрес можно ввести вручную.": "La fiche liée n’a pas de courriel : vous pouvez saisir l’adresse.",
  "Ваша почта": "Votre adresse courriel",
  "Вернуть «${v}» в каталог?": "Remettre « $1 » au catalogue?",
+ "Включить ${v}?": "Activer $1?",
  "Восстановить из копии?": "Restaurer depuis une sauvegarde?",
  "Выйти из «${v}»?": "Quitter « $1 »?",
  "Данные не изменены. Нажмите «Перезапустить интерфейс»; если ошибка повторяется, отправьте текст ниже разработчику.": "Vos données n’ont pas changé. Cliquez sur « Relancer l’interface »; si l’erreur persiste, envoyez le texte ci-dessous au développeur.",

@@ -51,9 +51,10 @@ interface PopoverProps {
   /** Элемент, нажатие на который не считается «снаружи» (кнопка-триггер). */
   ignore?: HTMLElement | null;
   role?: string;
+  label?: string;
 }
 
-export function Popover({ anchor, onClose, placement = "bottom-start", children, className = "", minWidth, ignore, role }: PopoverProps) {
+export function Popover({ anchor, onClose, placement = "bottom-start", children, className = "", minWidth, ignore, role, label }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -91,7 +92,7 @@ export function Popover({ anchor, onClose, placement = "bottom-start", children,
   if (minWidth === "anchor" && isRect(anchor)) style.minWidth = anchor.width;
   else if (typeof minWidth === "number") style.minWidth = minWidth;
   return createPortal(
-    <div ref={ref} className={`popover ${className}`} style={style} role={role}>
+    <div ref={ref} className={`popover ${className}`} style={style} role={role} aria-label={label}>
       {children}
     </div>,
     layerRoot(),

@@ -26,12 +26,17 @@ export function SourcesSection() {
     <>
       <Group>
         <SettingRow title={meta.title} hint={meta.note}>
-          <Switch checked={cfg.enabled} label={`Включить ${meta.title}`} onChange={(v) => void updateSettings((s) => { sourceSettings(s, meta.group).enabled = v; })} />
+          <Switch checked={cfg.enabled} label={`Включить ${meta.title}`} onChange={(v) => void setSourceEnabled(meta, v)} />
         </SettingRow>
         <SettingRow title="Состояние" hint={cfg.enabled ? `${n} ${plural(n, "запись", "записи", "записей")}${st?.last_success_at ? ` · последняя проверка ${shortRelative(st.last_success_at)}` : ""}` : "Выключен"}>
           {st && st.consecutive_failures > 0 && cfg.enabled && <Tag tone="orange" title={st.last_error ?? undefined}>сбои</Tag>}
         </SettingRow>
       </Group>
+      {meta.rules && (
+        <p className="group-note">
+          Правила площадки ограничивают сбор сообщений. <button type="button" className="link" onClick={() => void api.openUrl(meta.rules!.url)}>Прочитать правила</button>
+        </p>
+      )}
       {overview.problems[meta.key] && <Notice tone="warn">{overview.problems[meta.key]}</Notice>}
       <SourceEditor meta={meta} settings={overview.settings} hasVk={overview.hasVkToken} />
       <Group title="Действия">
@@ -47,6 +52,12 @@ export function SourcesSection() {
       </Group>
     </>
   );
+}
+
+/** Перед включением источника, чьи правила ограничивают сбор, человек видит предупреждение и решает сам (ADR-119). */
+async function setSourceEnabled(meta: SourceMeta, on: boolean) {
+  if (on && meta.rules && !(await confirmDialog({ title: `Включить ${meta.title}?`, message: meta.rules.message, confirm: "Включить" }))) return;
+  await updateSettings((s) => { sourceSettings(s, meta.group).enabled = on; });
 }
 
 function IntervalRow({ hours, onChange, own }: { hours: number; onChange: (h: number) => void; own?: boolean }) {
