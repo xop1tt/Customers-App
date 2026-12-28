@@ -1,5 +1,7 @@
 // Типы данных, которые отдаёт Rust-ядро. Имена полей совпадают с JSON команд.
 
+import type { LanguageChoice } from "../lib/i18n";
+
 export type LeadKind = "order" | "organization";
 export type Relevance = "high" | "medium" | "low" | "rejected";
 
@@ -136,7 +138,7 @@ export interface DevicePrefs {
   /** Размер шрифтов: 0.9–1.3, стандарт 1. */
   fontScale: number;
   theme: "system" | "dark" | "light";
-  language: "system" | "ru" | "en";
+  language: LanguageChoice;
   uiScale: number;
   navWidth: number;
   navOpen: boolean;

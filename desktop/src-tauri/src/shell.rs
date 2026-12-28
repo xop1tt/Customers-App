@@ -11,8 +11,8 @@ use crate::prefs::PrefsFile;
 use crate::reports::{self, ErrorLog};
 use crate::search::http::{real_sleeper, ReqwestTransport};
 use crate::secrets::{self, DatabaseKeys};
-use crate::tray_text::{self, Lang};
 use crate::util::AppVersion;
+use crate::{locale, tray_text};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,6 +74,7 @@ fn notify(app: &AppHandle, payload: &Value) {
     }
     let title = payload["title"].as_str().unwrap_or(APP.product_name);
     let body = payload["body"].as_str().unwrap_or("");
+    let (title, body) = locale::notification(ui_lang(), payload["kind"].as_str().unwrap_or(""), title, body);
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
@@ -153,21 +154,21 @@ pub fn apply_device_changes(app: &AppHandle, _core: &Core, changes: &Value) {
 
 // ------------------------------------------------------------------ значок в трее
 
-static UI_LANG: Mutex<Lang> = Mutex::new(Lang::Ru);
+static UI_LANG: Mutex<&'static str> = Mutex::new("ru");
 /// Что показано в меню сейчас: меню пересобирается, только когда это меняется.
 static TRAY_KEY: Mutex<String> = Mutex::new(String::new());
 
-fn ui_lang() -> Lang {
+fn ui_lang() -> &'static str {
     *UI_LANG.lock().unwrap()
 }
 
 /// Язык, который интерфейс определил сам (язык системы) или выбрал пользователь. Меню значка подстраивается.
 pub fn set_ui_language(app: &AppHandle, code: &str) {
-    *UI_LANG.lock().unwrap() = Lang::parse(code);
+    *UI_LANG.lock().unwrap() = locale::parse(code);
     refresh_tray(app);
 }
 
-fn build_tray_menu(app: &AppHandle, lang: Lang, status: &str, searching: bool, cloud: bool) -> tauri::Result<Menu<tauri::Wry>> {
+fn build_tray_menu(app: &AppHandle, lang: &str, status: &str, searching: bool, cloud: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let t = tray_text::text(lang);
     let status_item = MenuItem::with_id(app, "status", status, false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", t.open, true, None::<&str>)?;
@@ -200,7 +201,7 @@ pub fn refresh_tray(app: &AppHandle) {
             None => (false, 0, false),
         };
         let status = tray_text::status(lang, searching, new_leads);
-        let key = format!("{lang:?}|{status}|{cloud}");
+        let key = format!("{lang}|{status}|{cloud}");
         {
             let mut last = TRAY_KEY.lock().unwrap();
             if *last == key {
@@ -221,7 +222,7 @@ fn setup_tray(app: &AppHandle, core: Arc<Core>) -> tauri::Result<()> {
     // Язык меню до первого сообщения интерфейса: явный выбор пользователя, иначе русский, как раньше.
     let pref = core.env.device_prefs().language;
     if pref != "system" {
-        *UI_LANG.lock().unwrap() = Lang::parse(&pref);
+        *UI_LANG.lock().unwrap() = locale::parse(&pref);
     }
     let lang = ui_lang();
     let menu = build_tray_menu(app, lang, &tray_text::status(lang, false, 0), false, false)?;
@@ -446,8 +447,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                         let _ = h
                             .notification()
                             .builder()
-                            .title("Customers работает в фоне")
-                            .body("Поиск продолжается. Значок в области уведомлений открывает окно, меню значка — «Выйти».")
+                            .title(locale::tr(ui_lang(), "Customers работает в фоне"))
+                            .body(locale::tr(ui_lang(), "Поиск продолжается. Значок в области уведомлений открывает окно, меню значка — «Выйти»."))
                             .show();
                     }
                 }

@@ -578,7 +578,8 @@ const CUSTOM = "cf:";
 export const MAX_EXPORT = 100_000;
 
 const pick = (lang: "ru" | "en", ru: string, en: string) => (lang === "en" ? en : ru);
-const langOf = (l: unknown): "ru" | "en" => (String(l ?? "").toLowerCase().startsWith("en") ? "en" : "ru");
+/** Заголовки выгрузки есть на русском и английском: для остальных языков интерфейса берётся английский, как в ядре. */
+const langOf = (l: unknown): "ru" | "en" => (/^(ru|$)/i.test(String(l ?? "").trim()) ? "ru" : "en");
 
 async function customDefs(table: string, ws: string): Promise<CrmRecord[]> {
   const t = entity(table).entityType;

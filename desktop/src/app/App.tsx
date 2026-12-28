@@ -89,7 +89,7 @@ export function App() {
   useEffect(() => { applyFontScale(device.fontScale); }, [device.fontScale]);
   useEffect(() => {
     const lang = resolveLanguage(device.language, systemLanguage());
-    setLanguage(lang);
+    void setLanguage(lang).catch(() => {});
     void api.setUiLanguage(lang).catch(() => {});
   }, [device.language]);
   useEffect(() => {

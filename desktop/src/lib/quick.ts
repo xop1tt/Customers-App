@@ -1,5 +1,6 @@
 // Быстрый поиск (пакет G5, docs/QUICK_SEARCH.md): действия окна Ctrl+K и порядок результатов.
 
+import { intlTag } from "./i18n";
 import type { CrmRecord } from "../api/types";
 import { can, ENTITIES, type EntityType } from "./crm";
 import type { SectionId } from "./leads";
@@ -24,7 +25,7 @@ export function hintOf(type: EntityType, r: CrmRecord): string {
   const first = (v: unknown) => (Array.isArray(v) && v.length ? String(v[0]) : "");
   if (type === "company" || type === "contact") return [first(r.phones), first(r.emails)].filter(Boolean).join(" · ");
   if (type === "crm_lead") return String(r.company_name || r.person_name || "");
-  if (type === "task" && typeof r.due_at === "string") return new Date(r.due_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+  if (type === "task" && typeof r.due_at === "string") return new Date(r.due_at).toLocaleDateString(intlTag(), { day: "numeric", month: "long" });
   return "";
 }
 
