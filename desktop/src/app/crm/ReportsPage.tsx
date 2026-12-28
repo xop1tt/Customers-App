@@ -5,7 +5,7 @@ import { useState } from "react";
 import { api } from "../../api";
 import { memberName } from "../../lib/crm";
 import { integer, money, plural } from "../../lib/format";
-import { getLanguage } from "../../lib/i18n";
+import { getLanguage, intlTag } from "../../lib/i18n";
 import { customRange, forecast, funnel, lostReasons, monthly, percent, periodStart, sources, summary, team, type ForecastRow, type Period, type Since } from "../../lib/reports";
 import { EmptyState, Segmented, Select, Spinner, TextInput } from "../../ui/kit";
 import { useLookup, useWsQuery } from "./useCrm";
@@ -20,7 +20,7 @@ const PERIODS: { value: Period; label: string }[] = [
 
 /** Дата для поля ввода: «ГГГГ-ММ-ДД» по местному времени. */
 const dayText = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const longDate = (d: Date) => d.toLocaleDateString(getLanguage() === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "long", year: "numeric" });
+const longDate = (d: Date) => d.toLocaleDateString(getLanguage() === "en" ? "en-GB" : intlTag(), { day: "numeric", month: "long", year: "numeric" });
 
 /** Подпись выбранного периода справа от переключателя. */
 function rangeTitle(from: Since): string {
@@ -226,8 +226,7 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
 }
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-const locale = () => (getLanguage() === "en" ? "en-US" : "ru-RU");
-const monthTitle = (d: Date) => capital(d.toLocaleDateString(locale(), { month: "long", year: "numeric" }));
+const monthTitle = (d: Date) => capital(d.toLocaleDateString(intlTag(), { month: "long", year: "numeric" }));
 
 function bucketTitle(r: ForecastRow): string {
   if (r.bucket === "overdue") return "Дата закрытия прошла";

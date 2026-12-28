@@ -11,6 +11,7 @@ pub mod e2e;
 pub mod error;
 pub mod export;
 pub mod identity;
+pub mod locale;
 pub mod mail;
 pub mod models;
 pub mod paths;

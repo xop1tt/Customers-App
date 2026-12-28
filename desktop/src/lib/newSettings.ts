@@ -21,6 +21,7 @@ const LIST = [
   { id: "2026-12-source-telegram", section: "sources", sub: "telegram_channels" },
   { id: "2026-12-source-vk", section: "sources", sub: "vk_communities" },
   { id: "2026-12-energy", section: "system", sub: "power" },
+  { id: "2026-12-languages", section: "appearance", sub: "look" },
 ] as const satisfies readonly NewSetting[];
 
 /** Код метки: опечатку в `isNew` ловит проверка типов. */

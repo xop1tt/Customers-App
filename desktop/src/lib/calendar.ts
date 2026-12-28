@@ -3,7 +3,7 @@
 
 import type { CrmRecord } from "../api/types";
 import { ENUMS } from "./crm";
-import { getLanguage } from "./i18n";
+import { getLanguage, intlTag } from "./i18n";
 
 export type CalendarView = "month" | "week";
 
@@ -58,12 +58,19 @@ const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July
 const MONTHS_SHORT_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const intlDate = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(intlTag(), options);
+/** Русский и английский (США) записаны вручную, остальные языки форматирует `Intl`. */
+const byIntl = () => getLanguage() !== "ru" && getLanguage() !== "en";
 /** Короткие названия дней недели с понедельника на языке интерфейса. */
-export const weekdays = (): string[] => (getLanguage() === "en" ? WEEKDAYS_EN : WEEKDAYS);
+export const weekdays = (): string[] => (byIntl() ? WEEKDAYS.map((_, i) => intlDate({ weekday: "short" }).format(new Date(2024, 0, 1 + i))) : getLanguage() === "en" ? WEEKDAYS_EN : WEEKDAYS);
 
 /** Заголовок периода: «Ноябрь 2026», «9–15 ноября 2026», «30 ноября – 6 декабря 2026». */
 export function periodTitle(view: CalendarView, anchor: Date): string {
   const en = getLanguage() === "en";
+  if (byIntl()) {
+    if (view === "month") return intlDate({ month: "long", year: "numeric" }).format(anchor).replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase(intlTag()));
+    return intlDate({ day: "numeric", month: "short", year: "numeric" }).formatRange(weekStart(anchor), addDays(weekStart(anchor), 6));
+  }
   if (view === "month") return `${(en ? MONTHS_EN : MONTHS)[anchor.getMonth()]} ${anchor.getFullYear()}`;
   const from = weekStart(anchor);
   const to = addDays(from, 6);
@@ -79,7 +86,7 @@ export function periodTitle(view: CalendarView, anchor: Date): string {
 
 /** Полная дата для подписи дня: «среда, 11 ноября». */
 export function dayTitle(d: Date): string {
-  return d.toLocaleDateString(getLanguage() === "en" ? "en-US" : "ru-RU", { weekday: "long", day: "numeric", month: "long" });
+  return d.toLocaleDateString(intlTag(), { weekday: "long", day: "numeric", month: "long" });
 }
 
 const live = (r: CrmRecord) => !r.deleted_at && !r.archived_at;

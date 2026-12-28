@@ -5,6 +5,8 @@ import { clampThreshold, explanation } from "../../lib/powerPolicy";
 import { Button, Group, Notice, NumberInput, Select, SettingRow, Switch, TextInput } from "../../ui/kit";
 import { getState, patchDevice, setState, useStore } from "../../state/store";
 import { intervalTitle } from "../../lib/format";
+import type { LanguageChoice } from "../../lib/i18n";
+import { LOCALES, type Language } from "../../lib/locales";
 import { moduleOf } from "../../lib/modules";
 import { GLOBAL_SEARCH_LIMITS, saveGlobalSearch, useGlobalSearchPrefs } from "../../lib/globalSearch";
 
@@ -19,10 +21,9 @@ const THEMES: Array<{ value: "system" | "dark" | "light"; label: string }> = [
   { value: "light", label: "Светлая" },
 ];
 // Названия языков не переводятся: их узнают на любом языке.
-const LANGUAGES: Array<{ value: "system" | "ru" | "en"; label: string }> = [
+const LANGUAGES: Array<{ value: LanguageChoice; label: string }> = [
   { value: "system", label: "Как в системе" },
-  { value: "ru", label: "Русский" },
-  { value: "en", label: "English" },
+  ...(Object.keys(LOCALES) as Language[]).map((l) => ({ value: l, label: LOCALES[l].name })),
 ];
 
 export function Appearance() {
@@ -34,8 +35,8 @@ export function Appearance() {
         <SettingRow title="Тема оформления" hint="«Как в системе» следует за светлой или тёмной темой Windows.">
           <Select width={170} value={d.theme} options={THEMES} onChange={(v) => void patchDevice({ theme: v })} label="Тема оформления" />
         </SettingRow>
-        <SettingRow title="Язык интерфейса" hint="Для «Как в системе» берётся язык системы: русский или английский.">
-          <Select width={170} value={d.language} options={LANGUAGES} onChange={(v) => void patchDevice({ language: v })} label="Язык интерфейса" />
+        <SettingRow title="Язык интерфейса" isNew="2026-12-languages" hint="Для «Как в системе» берётся язык системы. Если его нет в списке, интерфейс будет на английском.">
+          <Select width={210} value={d.language} options={LANGUAGES} onChange={(v) => void patchDevice({ language: v })} label="Язык интерфейса" />
         </SettingRow>
         <SettingRow title="Масштаб интерфейса" hint="Также меняется сочетаниями Ctrl + и Ctrl −, сброс: Ctrl 0.">
           <Select width={110} value={SCALES.find((s) => Math.abs(s.value - d.uiScale) < 0.01)?.value ?? 1} options={SCALES} onChange={(v) => void patchDevice({ uiScale: v })} label="Масштаб" />

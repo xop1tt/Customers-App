@@ -96,6 +96,11 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* Иероглифы: одни и те же знаки рисуются по-разному, поэтому шрифт Windows выбирается по языку. Латиница и цифры — Inter. */
+:root:lang(zh-Hans) { --font: "Inter Variable", "Inter", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif; }
+:root:lang(zh-Hant) { --font: "Inter Variable", "Inter", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", system-ui, sans-serif; }
+:root:lang(ja) { --font: "Inter Variable", "Inter", "Yu Gothic UI", "Meiryo UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", system-ui, sans-serif; }
+
 /* Облегчённый режим и отключённые анимации: движение полностью убирается. */
 :root[data-motion="off"] *,
 :root[data-motion="off"] *::before,

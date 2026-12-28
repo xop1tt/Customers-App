@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { BackupFile } from "../api/types";
 import { backupState, snoozeUntil } from "../lib/backupReminder";
-import { integer, plural } from "../lib/format";
+import { integer, pluralRu } from "../lib/format";
 import { Button, Notice } from "../ui/kit";
 import { attempt, openSettings, toast } from "../state/store";
 
@@ -47,7 +47,7 @@ export function BackupReminder() {
       }>
         {st.kind === "never"
           ? "Резервной копии данных ещё нет. Сделайте её, чтобы не потерять клиентов и сделки."
-          : `Последняя резервная копия — ${integer(st.days)} ${plural(st.days, "день", "дня", "дней")} назад. Проверьте настройки копий или сделайте её сейчас.`}
+          : `Последняя резервная копия — ${integer(st.days)} ${pluralRu(st.days, "день", "дня", "дней")} назад. Проверьте настройки копий или сделайте её сейчас.`}
       </Notice>
     </div>
   );
