@@ -9,6 +9,7 @@ import { watchUiBusy } from "../lib/uiBusy";
 import { isTauri } from "../api/backend";
 import { isHidden } from "../lib/visibility";
 import { copyText, readText } from "../lib/platform";
+import { isHotkey } from "../lib/hotkey";
 import { Icon } from "../ui/icons";
 import { ConfirmHost, MenuHost, TooltipHost, installInputContextMenu } from "../ui/overlay";
 import { IconButton, Spinner } from "../ui/kit";
@@ -114,16 +115,16 @@ export function App() {
         const i = SCALES.reduce((best, s, idx) => (Math.abs(s - cur) < Math.abs((SCALES[best] ?? 1) - cur) ? idx : best), 0);
         const next = e.key === "0" ? 1 : SCALES[clamp(i + (e.key === "-" || e.key === "_" ? -1 : 1), 0, SCALES.length - 1)] ?? 1;
         void patchDevice({ uiScale: next });
-      } else if (e.key === ",") {
+      } else if (isHotkey(e, ",", "Comma")) {
         e.preventDefault();
         openSettings(st.settings ? null : "appearance");
-      } else if (e.key.toLowerCase() === "f" && st.phase === "ready") {
+      } else if (isHotkey(e, "f", "KeyF") && st.phase === "ready") {
         const input = document.querySelector<HTMLInputElement>(".topbar-search input");
         if (input) { e.preventDefault(); input.focus(); input.select(); }
-      } else if (e.key.toLowerCase() === "k" && !e.shiftKey && st.phase === "ready") {
+      } else if (isHotkey(e, "k", "KeyK") && !e.shiftKey && st.phase === "ready") {
         e.preventDefault();
         toggleQuick();
-      } else if (e.key.toLowerCase() === "b" && st.phase === "ready") {
+      } else if (isHotkey(e, "b", "KeyB") && st.phase === "ready") {
         e.preventDefault();
         void patchDevice({ navOpen: !st.device.navOpen });
       }

@@ -1,22 +1,19 @@
 import { SECTIONS, isLeadList } from "../lib/leads";
 import { integer } from "../lib/format";
-import { Avatar, Button, Spinner, TextInput } from "../ui/kit";
+import { Avatar, TextInput } from "../ui/kit";
 import { Icon } from "../ui/icons";
 import { sourceTitle } from "../lib/sources";
 import { setFilter, setState, useStore } from "../state/store";
-import { startSearch, stopSearch } from "../state/actions";
 import { visibleLeads } from "../lib/leads";
 import { useMemo, useRef, useState } from "react";
 import { Popover } from "../ui/overlay";
 import { useNewSince, useViewportWidth } from "../state/hooks";
-import { moduleOf } from "../lib/modules";
 import { collectionGlyph } from "../lib/crm";
 
 export function TopBar() {
   const section = useStore((s) => s.section);
   const filter = useStore((s) => s.filter);
   const leads = useStore((s) => s.snap.leads);
-  const search = useStore((s) => s.search);
   const sourceTitleKey = filter.source;
   const collection = useStore((s) => (s.section === "collection" ? s.collections.find((c) => c.id === s.collectionId) : undefined));
   const lead = isLeadList(section);
@@ -47,17 +44,6 @@ export function TopBar() {
         />
       )}
       <WorkspaceAvatars />
-      {/* «Найти лиды» — только в модуле «Поиск»; в CRM кнопки нет. */}
-      {moduleOf(section) === "search" && (search.running ? (
-        <>
-          <Button onClick={() => void stopSearch()} icon="stop" className="search-btn">
-            <span className="ellipsis search-progress">{search.progress ?? "Идёт поиск…"}</span>
-          </Button>
-          <Spinner size={14} />
-        </>
-      ) : (
-        <Button variant="primary" icon="search" onClick={() => void startSearch()} className="search-btn">Найти лиды</Button>
-      ))}
     </header>
   );
 }

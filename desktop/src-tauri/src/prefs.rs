@@ -93,6 +93,8 @@ pub struct DevicePrefs {
     /// При запуске вместе с системой не показывать окно.
     pub start_minimized: bool,
     pub launch_at_login: bool,
+    /// Пункты меню значка в трее, которые пользователь убрал (`tray_text::OPTIONAL`). Обновления, настройки и выход убрать нельзя.
+    pub tray_hidden: Vec<String>,
     pub tray_hint_shown: bool,
     pub last_section: String,
     pub list_sort: String,
@@ -146,6 +148,7 @@ impl Default for DevicePrefs {
             close_to_tray: true,
             start_minimized: true,
             launch_at_login: false,
+            tray_hidden: vec![],
             tray_hint_shown: false,
             last_section: "all".into(),
             list_sort: "score".into(),
@@ -184,6 +187,9 @@ impl DevicePrefs {
         // Только известные группы, без повторов.
         let mut seen = std::collections::BTreeSet::new();
         self.sidebar_collapsed.retain(|g| SIDEBAR_GROUPS.contains(&g.as_str()) && seen.insert(g.clone()));
+        // Только необязательные пункты, без повторов: обязательные остаются при любой правке файла.
+        let mut seen = std::collections::BTreeSet::new();
+        self.tray_hidden.retain(|i| crate::tray_text::OPTIONAL.contains(&i.as_str()) && seen.insert(i.clone()));
         self.light_mode_threshold = self.light_mode_threshold.clamp(5, 50);
         self.update_check_hours = normalized_hours(self.update_check_hours);
         if !ENERGY_UPDATE_HOURS.contains(&self.energy_update_hours) {
@@ -535,6 +541,15 @@ mod tests {
         assert!(!p.patch(&json!({"sidebarCollapsed": "work"})), "не список — не меняется");
         assert!(p.patch(&json!({"sidebarCollapsed": []})));
         assert!(p.value.sidebar_collapsed.is_empty());
+    }
+
+    #[test]
+    fn tray_menu_keeps_required_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = PrefsFile::<DevicePrefs>::load(&dir.path().join("device.json"));
+        assert!(p.value.tray_hidden.is_empty(), "по умолчанию видны все пункты");
+        assert!(p.patch(&json!({"trayHidden": ["search", "quit", "settings", "updates", "search", "new"]})));
+        assert_eq!(p.value.tray_hidden, vec!["search".to_string(), "new".to_string()]);
     }
 
     #[test]

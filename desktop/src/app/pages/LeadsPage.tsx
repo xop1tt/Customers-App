@@ -1,3 +1,4 @@
+import { isHotkey } from "../../lib/hotkey";
 import { useNewSince } from "../../state/hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KIND_TITLE, type LeadFilter, type SortKey, allRegions, allSources, emptyFilter, filterIsDefault, isLeadList, sortLeads, subtitle, visibleLeads } from "../../lib/leads";
@@ -93,7 +94,7 @@ export function LeadsPage() {
       e.preventDefault();
       const l = rows[e.key === "Home" ? 0 : rows.length - 1];
       if (l) { select([l.id], l.id); reveal(e.key === "Home" ? 0 : rows.length - 1); }
-    } else if (mod && e.key.toLowerCase() === "a") {
+    } else if (mod && isHotkey(e.nativeEvent, "a", "KeyA")) {
       e.preventDefault();
       select(rows.map((r) => r.id));
     } else if (e.key === "Escape") {

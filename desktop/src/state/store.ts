@@ -86,7 +86,7 @@ export const DEFAULT_DEVICE: DevicePrefs = {
   accent: null, accentParts: {}, fontScale: 1, theme: "system", language: "system", uiScale: 1, navWidth: 260, navOpen: true, navHidden: false, inspectorWidth: 400, inspectorShown: true, compactRows: false, animations: true,
   sidebarHidden: [], sidebarHiddenSources: [], sidebarOrder: [], sidebarSourceOrder: [], sidebarCounts: true, sidebarSources: true, sidebarHover: true, sidebarCollapsed: [],
   lightModeAuto: true, lightModeThreshold: 20, energySearch: false, energyUpdateHours: 72, checkUpdates: true, updateCheckHours: 24, lastUpdateCheck: null, backgroundDownload: true, checkOnLaunch: true, installWhenIdle: true, lastSeenVersion: null,
-  closeToTray: true, startMinimized: false, launchAtLogin: false, trayHintShown: false, lastSection: "home", listSort: "score",
+  closeToTray: true, startMinimized: false, launchAtLogin: false, trayHidden: [], trayHintShown: false, lastSection: "home", listSort: "score",
   listSortDescending: true, reportsOfferAfterCrash: true, reportsLogErrors: true, reportsIncludeLog: true, reportsLastSeen: null, legacyImported: false,
 };
 

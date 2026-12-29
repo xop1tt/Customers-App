@@ -1,11 +1,12 @@
 import { useContext, useState } from "react";
 import { api } from "../../api";
-import type { OsmCategory, SearchSettings } from "../../api/types";
+import type { SearchSettings } from "../../api/types";
 import { intervalTitle, plural, shortRelative } from "../../lib/format";
 import { SOURCES, type SourceMeta, INTERVAL_OPTIONS, sourceItemCount, sourceSettings } from "../../lib/sources";
 import { feedUrl, keyword, region, telegramChannel, vkCommunity } from "../../lib/sourceInput";
-import { Button, Checkbox, Group, Notice, NumberInput, PasswordInput, Select, SettingRow, SubContext, Switch, Tag, TextInput, ValueList } from "../../ui/kit";
+import { Button, Group, Notice, NumberInput, PasswordInput, Select, SettingRow, SubContext, Switch, Tag, TextInput, ValueList } from "../../ui/kit";
 import { SourceList } from "./SourceList";
+import { CategoryPicker } from "./CategoryPicker";
 import { confirmDialog } from "../../ui/overlay";
 import { attempt, refreshOverview, toast, updateSettings, useStore } from "../../state/store";
 import { startSearch } from "../../state/actions";
@@ -146,8 +147,6 @@ function VkToken({ hasToken }: { hasToken: boolean }) {
 
 function OsmEditor({ settings, set }: { settings: SearchSettings; set: (f: (s: SearchSettings) => void) => void }) {
   const osm = settings.osm;
-  const groups = new Map<string, OsmCategory[]>();
-  for (const c of osm.categories) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
   const enabledCount = osm.categories.filter((c) => c.enabled).length;
   const [more, setMore] = useState(false);
   return (
@@ -155,25 +154,9 @@ function OsmEditor({ settings, set }: { settings: SearchSettings; set: (f: (s: S
       <Group title="Регионы" note="Название города или области, как на карте: «Казань», «Санкт-Петербург», «Республика Татарстан».">
         <ValueList items={osm.regions} onChange={(regions) => set((s) => { s.osm.regions = regions; })} normalize={region} placeholder="Город или регион" emptyText="Регионов пока нет: поиск по организациям не запустится." />
       </Group>
-      <Group title={`Категории организаций (${enabledCount} из ${osm.categories.length})`}
+      <Group title={`Категории организаций (${enabledCount} из ${osm.categories.length})`} isNew="2026-12-osm-categories"
         action={<><Button small variant="ghost" onClick={() => set((s) => { s.osm.categories.forEach((c) => { c.enabled = true; }); })}>Все</Button><Button small variant="ghost" onClick={() => set((s) => { s.osm.categories.forEach((c) => { c.enabled = false; }); })}>Ничего</Button></>}>
-        <div className="cats">
-          {[...groups.entries()].map(([g, list]) => (
-            <div key={g} className="cat">
-              <Checkbox
-                checked={list.every((c) => c.enabled)}
-                indeterminate={list.some((c) => c.enabled) && !list.every((c) => c.enabled)}
-                onChange={(v) => set((s) => { s.osm.categories.filter((c) => c.group === g).forEach((c) => { c.enabled = v; }); })}
-                label={list[0]?.label ?? g}
-              />
-              {list.length > 1 && (
-                <ul className="cat-sub">
-                  {list.map((c) => <li key={c.key}><Checkbox checked={c.enabled} onChange={(v) => set((s) => { const t = s.osm.categories.find((x) => x.key === c.key); if (t) t.enabled = v; })} label={c.label} /></li>)}
-                </ul>
-              )}
-            </div>
-          ))}
-        </div>
+        <CategoryPicker categories={osm.categories} onToggle={(keys, on) => set((s) => { s.osm.categories.forEach((c) => { if (keys.includes(c.key)) c.enabled = on; }); })} />
       </Group>
       <Group title="Параметры">
         <SettingRow title="Проверять сайты организаций" hint="Приложение открывает сайт и отмечает, работает ли он, есть ли HTTPS и мобильная версия."><Switch checked={osm.checkWebsites} onChange={(v) => set((s) => { s.osm.checkWebsites = v; })} /></SettingRow>

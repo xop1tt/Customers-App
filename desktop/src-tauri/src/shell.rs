@@ -144,11 +144,14 @@ pub fn build_env(app: &AppHandle) -> Result<Arc<Env>, String> {
     }))
 }
 
-/// Применить изменения настроек устройства, которые затрагивают систему: автозапуск.
+/// Применить изменения настроек устройства, которые затрагивают систему: автозапуск, меню значка в трее.
 pub fn apply_device_changes(app: &AppHandle, _core: &Core, changes: &Value) {
     if let Some(on) = changes.get("launchAtLogin").and_then(Value::as_bool) {
         let manager = app.autolaunch();
         let _ = if on { manager.enable() } else { manager.disable() };
+    }
+    if changes.get("trayHidden").is_some() {
+        refresh_tray(app);
     }
 }
 
@@ -168,25 +171,28 @@ pub fn set_ui_language(app: &AppHandle, code: &str) {
     refresh_tray(app);
 }
 
-fn build_tray_menu(app: &AppHandle, lang: &str, status: &str, searching: bool, cloud: bool) -> tauri::Result<Menu<tauri::Wry>> {
+fn build_tray_menu(app: &AppHandle, lang: &str, status: &str, searching: bool, cloud: bool, hidden: &[String]) -> tauri::Result<Menu<tauri::Wry>> {
     let t = tray_text::text(lang);
-    let status_item = MenuItem::with_id(app, "status", status, false, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", t.open, true, None::<&str>)?;
-    let search =
-        if searching { MenuItem::with_id(app, "stop", t.stop, true, None::<&str>)? } else { MenuItem::with_id(app, "search", t.search, true, None::<&str>)? };
-    let new = MenuItem::with_id(app, "new", t.new_leads, true, None::<&str>)?;
-    let updates = MenuItem::with_id(app, "updates", t.updates, true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", t.settings, true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-    let sep = || PredefinedMenuItem::separator(app);
-    let (s1, s2, s3) = (sep()?, sep()?, sep()?);
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&status_item, &s1, &open, &search, &new];
-    let sync = MenuItem::with_id(app, "sync", t.sync, true, None::<&str>)?;
-    if cloud {
-        items.push(&sync);
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(app, "status", status, false, None::<&str>)?)?;
+    for id in tray_text::layout(searching, cloud, hidden) {
+        let Some(id) = id else {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            continue;
+        };
+        let label = match id {
+            "open" => &t.open,
+            "search" => &t.search,
+            "stop" => &t.stop,
+            "new" => &t.new_leads,
+            "sync" => &t.sync,
+            "updates" => &t.updates,
+            "settings" => &t.settings,
+            _ => &t.quit,
+        };
+        menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
     }
-    items.extend([&s2 as &dyn tauri::menu::IsMenuItem<tauri::Wry>, &updates, &settings, &s3, &quit]);
-    Menu::with_items(app, &items)
+    Ok(menu)
 }
 
 /// Пересобирает меню и подсказку по состоянию: идёт ли поиск, сколько новых лидов, вошёл ли пользователь (тогда в меню есть «Синхронизировать»).
@@ -201,7 +207,8 @@ pub fn refresh_tray(app: &AppHandle) {
             None => (false, 0, false),
         };
         let status = tray_text::status(lang, searching, new_leads);
-        let key = format!("{lang}|{status}|{cloud}");
+        let hidden = core.env.device_prefs().tray_hidden;
+        let key = format!("{lang}|{status}|{cloud}|{}", hidden.join(","));
         {
             let mut last = TRAY_KEY.lock().unwrap();
             if *last == key {
@@ -210,7 +217,7 @@ pub fn refresh_tray(app: &AppHandle) {
             *last = key;
         }
         if let Some(tray) = app.tray_by_id("tray") {
-            if let Ok(menu) = build_tray_menu(&app, lang, &status, searching, cloud) {
+            if let Ok(menu) = build_tray_menu(&app, lang, &status, searching, cloud, &hidden) {
                 let _ = tray.set_menu(Some(menu));
             }
             let _ = tray.set_tooltip(Some(tray_text::tooltip(lang, new_leads)));
@@ -225,7 +232,7 @@ fn setup_tray(app: &AppHandle, core: Arc<Core>) -> tauri::Result<()> {
         *UI_LANG.lock().unwrap() = locale::parse(&pref);
     }
     let lang = ui_lang();
-    let menu = build_tray_menu(app, lang, &tray_text::status(lang, false, 0), false, false)?;
+    let menu = build_tray_menu(app, lang, &tray_text::status(lang, false, 0), false, false, &core.env.device_prefs().tray_hidden)?;
     let mut builder = TrayIconBuilder::with_id("tray").tooltip(tray_text::text(lang).tooltip).menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());

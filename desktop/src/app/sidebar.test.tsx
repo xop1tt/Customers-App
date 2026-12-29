@@ -65,7 +65,7 @@ describe("облачко синхронизации", () => {
 
 describe("подразделы настроек", () => {
   it("у страниц с несколькими группами есть подразделы, остальные не раскрываются", () => {
-    expect(subsectionsOf("appearance", false).map((s) => s.id)).toEqual(["look", "sidebar"]);
+    expect(subsectionsOf("appearance", false).map((s) => s.id)).toEqual(["look", "sidebar", "home", "today"]);
     expect(subsectionsOf("account", false).map((s) => s.id)).toEqual(["profile", "security"]);
     expect(subsectionsOf("account", true).map((s) => s.id)).toEqual(["profile", "security"]);
     expect(subsectionsOf("exclusions", true)).toEqual([]);
@@ -80,7 +80,7 @@ describe("подразделы настроек", () => {
     const dialog = await screen.findByRole("dialog", { name: "Настройки" });
     fireEvent.click(within(dialog).getByText("Оформление", { selector: ".nav-item span" }));
     const subs = within(dialog).getByRole("group", { name: "Подразделы: Оформление" });
-    expect(within(subs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Внешний вид", "Боковая панель"]);
+    expect(within(subs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Внешний вид", "Боковая панель", "Главная", "СегодняНовое"]);
     expect(within(dialog).getByText("Акцентный цвет")).toBeInTheDocument();
     expect(within(dialog).queryByText("Числа у разделов")).toBeNull();
     fireEvent.click(within(subs).getByRole("button", { name: "Боковая панель" }));

@@ -19,7 +19,7 @@ beforeEach(async () => {
 const box = () => screen.getByRole("combobox", { name: "Глобальный поиск" });
 
 describe("поле глобального поиска", () => {
-  it("поле поиска — в заголовке окна по центру, без названия; кнопки «Быстрый поиск» в верхней строке нет", () => {
+  it("поле поиска — в заголовке окна, без названия; кнопки «Быстрый поиск» в верхней строке нет", () => {
     const { container } = render(<><TitleBar /><TopBar /></>);
     expect(screen.queryByRole("button", { name: "Быстрый поиск" })).toBeNull();
     const bar = container.querySelector(".titlebar") as HTMLElement;
@@ -66,6 +66,16 @@ describe("поле глобального поиска", () => {
     await screen.findByRole("listbox");
     fireEvent.keyDown(box(), { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
+describe("Ctrl+/ в любой раскладке", () => {
+  it("в русской раскладке на этой клавише точка — поле всё равно получает фокус", () => {
+    render(<TitleBar />);
+    fireEvent.keyDown(document, { key: ".", code: "Slash" });
+    expect(box()).not.toHaveFocus();
+    fireEvent.keyDown(document, { key: ".", code: "Slash", ctrlKey: true });
+    expect(box()).toHaveFocus();
   });
 });
 

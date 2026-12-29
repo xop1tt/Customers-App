@@ -20,6 +20,34 @@ impl Lang {
     }
 }
 
+/// Пункты меню, которые можно убрать в «Настройки → Система → Меню значка в трее». `search` — и «Остановить поиск».
+pub const OPTIONAL: [&str; 4] = ["open", "search", "new", "sync"];
+
+/// Состав меню под строкой состояния: id пунктов по порядку, `None` — разделитель.
+/// Проверка обновлений, настройки и выход есть всегда, что бы ни было в `hidden`.
+pub fn layout(searching: bool, cloud: bool, hidden: &[String]) -> Vec<Option<&'static str>> {
+    let shown = |id: &str| !hidden.iter().any(|h| h == id);
+    let mut items = vec![None];
+    if shown("open") {
+        items.push(Some("open"));
+    }
+    if shown("search") {
+        items.push(Some(if searching { "stop" } else { "search" }));
+    }
+    if shown("new") {
+        items.push(Some("new"));
+    }
+    if cloud && shown("sync") {
+        items.push(Some("sync"));
+    }
+    // Убрано всё необязательное: второй разделитель подряд не нужен.
+    if items.len() > 1 {
+        items.push(None);
+    }
+    items.extend([Some("updates"), Some("settings"), None, Some("quit")]);
+    items
+}
+
 pub struct TrayText {
     pub tooltip: &'static str,
     pub open: String,
@@ -89,6 +117,19 @@ mod tests {
         assert!(text("en").open.is_ascii());
         assert_eq!(text("en").quit, "Quit");
         assert_eq!(text("de").quit, "Beenden");
+    }
+
+    #[test]
+    fn hidden_items_leave_the_required_ones() {
+        let all = layout(false, true, &[]);
+        assert_eq!(all, [None, Some("open"), Some("search"), Some("new"), Some("sync"), None, Some("updates"), Some("settings"), None, Some("quit")]);
+        assert!(!layout(false, false, &[]).contains(&Some("sync")), "без учётной записи синхронизировать нечего");
+        assert!(layout(true, false, &[]).contains(&Some("stop")));
+        let hidden = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let one = layout(true, true, &hidden(&["search"]));
+        assert!(!one.contains(&Some("stop")) && !one.contains(&Some("search")) && one.contains(&Some("open")));
+        let min = layout(false, true, &hidden(&["open", "search", "new", "sync", "updates", "settings", "quit"]));
+        assert_eq!(min, [None, Some("updates"), Some("settings"), None, Some("quit")]);
     }
 
     #[test]

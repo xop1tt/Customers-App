@@ -73,7 +73,6 @@ body.resizing .sidebar, body.resizing .inspector { transition: none; }
 .topbar-search { width: clamp(150px, 26vw, 320px); flex: 0 1 320px; }
 .sync-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 220px; padding: 0 8px; font-size: var(--fs-sm); color: var(--text-2); border-radius: var(--r-sm); }
 .sync-chip.bad { color: var(--orange); }
-.search-btn { max-width: 260px; }
 .search-progress { max-width: 170px; }
 
 /* ---------- инспектор ---------- */
@@ -210,9 +209,14 @@ button.kpi:not(:disabled):hover { background: var(--bg-hover); }
 .src-detail-inner { max-width: 760px; padding: 20px 28px 40px; display: flex; flex-direction: column; gap: 14px; }
 .src-detail-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; }
 .src-detail-head > svg { margin-top: 5px; color: var(--accent-icon-hover); flex: none; }
-.cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 24px; padding-top: 14px; }
-.cat { display: flex; flex-direction: column; gap: 6px; }
-.cat-sub { display: flex; flex-direction: column; gap: 5px; padding-left: 24px; color: var(--text-2); }
+.btn-inline { display: inline-flex; align-items: center; gap: 6px; }
+.btn-inline .ico, .btn-inline .spinner { flex: none; }
+.cat-pop { max-height: min(420px, 45vh); max-width: min(440px, calc(100vw - 16px)); }
+.cat-group { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 6px 4px 0 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.cat-item { padding: 0 9px 0 16px; }
+.cat-item svg { flex: none; color: var(--text-2); }
+.cat-item[aria-pressed="true"] svg { color: var(--accent-icon); }
+.cat-none { padding: 8px 10px; font-size: var(--fs-sm); white-space: normal; }
 @media (max-width: 820px) {
     .src-master { width: auto; max-height: 38%; border-right: 0; border-bottom: 1px solid var(--line); }
   .src-detail-inner { padding: 16px; }
@@ -360,7 +364,7 @@ button.kpi:not(:disabled):hover { background: var(--bg-hover); }
 .inspector-close { position: absolute; top: 8px; right: 8px; z-index: 2; }
 @keyframes slide-in-right { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
 @media (max-width: 1180px) { .sync-chip { display: none; } }
-@media (max-width: 760px) { .topbar-title h2 { font-size: var(--fs-md); } .topbar-count { display: none; } .search-btn .btn-label { max-width: 110px; } }
+@media (max-width: 760px) { .topbar-title h2 { font-size: var(--fs-md); } .topbar-count { display: none; } }
 .topbar-search { flex: 1 1 200px; min-width: 110px; max-width: 320px; width: auto; }
 
 /* ---------- Customers 2.0: три новых элемента (docs/CRM_ARCHITECTURE.md §8) ---------- */
@@ -573,6 +577,24 @@ button.pick-row:hover { background: var(--bg-hover); }
 .today-open { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; background: transparent; border: 0; padding: 2px 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .today-open.row { flex-direction: row; align-items: center; gap: 10px; }
 .today-empty { padding: 12px 16px; margin: 0; }
+/* Размер плиток «Главной» и «Сегодня» (настройка «Оформление»); средний — правила выше. */
+.tiles-small .kpis { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.tiles-small .kpi { padding: 8px 12px; gap: 1px; }
+.tiles-small .kpi-value { font-size: var(--fs-lg); }
+.tiles-small .home-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.tiles-small .panel-head { min-height: 36px; padding: 3px 4px 3px 12px; }
+.today-grid.tiles-small { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; padding: 12px; }
+.today-grid.tiles-small h3 { padding: 8px 12px; }
+.today-grid.tiles-small .today-row { padding: 5px 12px; }
+.tiles-large .kpis { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.tiles-large .kpi { padding: 22px 26px; gap: 6px; }
+.tiles-large .kpi-value { font-size: calc(var(--fs-xxl) * 1.35); }
+.tiles-large .home-grid { grid-template-columns: 1fr; }
+.tiles-large .panel-head { min-height: 54px; }
+.tiles-large .panel-head h3 { font-size: var(--fs-lg); }
+.today-grid.tiles-large { grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 20px; }
+.today-grid.tiles-large h3 { padding: 16px 20px; font-size: var(--fs-lg); }
+.today-grid.tiles-large .today-row { padding: 13px 20px; }
 
 /* Отчёты (этап 2) */
 .report-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; padding: 16px 16px 0; }
@@ -920,7 +942,9 @@ button.pick-row:hover { background: var(--bg-hover); }
 /* Заголовок окна: перетаскивание, поле поиска по центру, кнопки окна. Названия нет. */
 .titlebar { height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; box-sizing: border-box; background: var(--bg-rail); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .titlebar-side { flex: 1 1 0; min-width: max-content; display: flex; align-items: center; height: 100%; }
-.titlebar-side.end { justify-content: flex-end; }
+/* Правая часть шире левой: поле поиска стоит чуть левее середины и не прыгает, когда кнопки «Найти лиды» нет. */
+.titlebar-side.end { flex-grow: 1.7; gap: 8px; }
+.titlebar .search-btn { height: 30px; max-width: 220px; padding: 0 14px; border-radius: 15px; font-size: var(--fs-sm); -webkit-app-region: no-drag; }
 .titlebar-center { flex: 0 1 560px; min-width: 200px; display: flex; justify-content: center; -webkit-app-region: no-drag; }
 .titlebar-center .gsearch { flex: 1 1 auto; max-width: 560px; }
 .titlebar .gsearch-input { height: 30px; font-size: var(--fs-sm); background: var(--bg-input); }
@@ -930,7 +954,6 @@ button.pick-row:hover { background: var(--bg-hover); }
 .titlebar-win button.close:hover { background: #e81123; color: #fff; }
 .titlebar-toggle { -webkit-app-region: no-drag; color: var(--text-2); }
 .titlebar-toggle[aria-pressed="true"] { color: var(--text); }
-.titlebar-side.end .titlebar-toggle { margin-right: 8px; }
 
 /* Пузырёк «Новое» у раздела или подраздела настроек. */
 .new-badge { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 10px; line-height: 15px; font-weight: 600; letter-spacing: 0.02em; background: var(--badge-bg); color: var(--badge-fg); }
