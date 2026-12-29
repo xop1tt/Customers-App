@@ -178,6 +178,8 @@ export interface DevicePrefs {
   closeToTray: boolean;
   startMinimized: boolean;
   launchAtLogin: boolean;
+  /** Убранные пункты меню значка в трее: open, search, new, sync. */
+  trayHidden: string[];
   trayHintShown: boolean;
   lastSection: string;
   listSort: string;

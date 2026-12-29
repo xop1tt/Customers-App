@@ -1,12 +1,15 @@
-// Собственный заголовок окна (окно без системной рамки): название не выводится, по центру — глобальный поиск,
-// справа кнопки окна Windows. Рядом с поиском — кнопки, которые
+// Собственный заголовок окна (окно без системной рамки): название не выводится, глобальный поиск
+// чуть левее середины, справа от него «Найти лиды» и кнопки окна Windows. Ещё в заголовке кнопки, которые
 // показывают и скрывают левую (разделы) и правую (карточка) панели. Пустое место перетаскивает окно.
 
 import { useEffect, useState } from "react";
 import { isTauri, isWeb } from "../api/backend";
 import { isLeadList } from "../lib/leads";
 import { getState, patchDevice, setState, useStore } from "../state/store";
-import { IconButton } from "../ui/kit";
+import { startSearch, stopSearch } from "../state/actions";
+import { t } from "../lib/i18n";
+import { moduleOf } from "../lib/modules";
+import { Button, IconButton, Spinner } from "../ui/kit";
 import { GlobalSearch } from "./GlobalSearch";
 
 type Win = { minimize(): Promise<void>; toggleMaximize(): Promise<void>; close(): Promise<void>; isMaximized(): Promise<boolean>; onResized(f: () => void): Promise<() => void> };
@@ -25,8 +28,26 @@ export function TitleBar() {
     <div className="titlebar win" data-tauri-drag-region role="banner">
       <div className="titlebar-side" data-tauri-drag-region>{ready && <LeftToggle />}</div>
       <div className="titlebar-center">{ready && <GlobalSearch />}</div>
-      <div className="titlebar-side end" data-tauri-drag-region>{ready && <RightToggle />}{!isWeb && <WinControls />}</div>
+      <div className="titlebar-side end" data-tauri-drag-region>
+        {ready && <SearchButton />}
+        <span className="grow" data-tauri-drag-region />
+        {ready && <RightToggle />}
+        {!isWeb && <WinControls />}
+      </div>
     </div>
+  );
+}
+
+/** «Найти лиды» — только в модуле «Поиск»; в CRM кнопки нет. */
+function SearchButton() {
+  const section = useStore((s) => s.section);
+  const search = useStore((s) => s.search);
+  if (moduleOf(section) !== "search") return null;
+  if (!search.running) return <Button variant="primary" icon="search" onClick={() => void startSearch()} className="search-btn">Найти лиды</Button>;
+  return (
+    <Button onClick={() => void stopSearch()} icon="stop" className="search-btn" title={t("Остановить поиск")}>
+      <span className="btn-inline"><span className="ellipsis search-progress">{search.progress ?? "Идёт поиск…"}</span><Spinner size={14} /></span>
+    </Button>
   );
 }
 

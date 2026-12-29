@@ -7,6 +7,8 @@ import { Button, EmptyState, Notice, Score, Tag } from "../../ui/kit";
 import { Icon } from "../../ui/icons";
 import { select, setSection, useStore } from "../../state/store";
 import { startSearch } from "../../state/actions";
+import { TILES, useTiles } from "../../lib/tiles";
+import { TilesHidden } from "../TilesHidden";
 
 function Kpi({ label, value, hint, onClick }: { label: string; value: string; hint?: string; onClick?: () => void }) {
   return (
@@ -25,6 +27,9 @@ export function HomePage() {
   const lastSearchAt = useStore((s) => s.snap.lastSearchAt);
   const overview = useStore((s) => s.overview);
   const search = useStore((s) => s.search);
+
+  const tiles = useTiles("home");
+  const show = (id: string) => !tiles.hidden.includes(id);
 
   const since = useNewSince();
   const fresh = useMemo(() => leads.filter((l) => matchesSection(l, "new", since)).sort((a, b) => b.data.score - a.data.score), [leads, since]);
@@ -56,16 +61,17 @@ export function HomePage() {
 
   return (
     <div className="page scroll">
-      <div className="home">
-        <div className="kpis">
-          <Kpi label="Новые" value={integer(fresh.length)} hint={fresh.length ? "ещё не просмотрены" : "всё просмотрено"} onClick={() => setSection("new")} />
-          <Kpi label="Все лиды" value={integer(total)} hint="в рабочем списке" onClick={() => setSection("all")} />
-          <Kpi label="Избранное" value={integer(count(leads, "favorites", true))} hint="отмеченные звёздочкой" onClick={() => setSection("favorites")} />
-          <Kpi label="Последний поиск" value={lastSearchAt ? shortRelative(lastSearchAt) : "—"} hint={overview && overview.autoSearchMinutes > 0 ? `автопоиск каждые ${overview.autoSearchMinutes} мин` : "автопоиск выключен"} onClick={() => setSection("runs")} />
-        </div>
+      <div className={`home tiles-${tiles.size}`}>
+        {tiles.hidden.length === TILES.home.length && <TilesHidden screen="home" />}
+        {["new", "all", "favorites", "lastSearch"].some(show) && <div className="kpis">
+          {show("new") && <Kpi label="Новые" value={integer(fresh.length)} hint={fresh.length ? "ещё не просмотрены" : "всё просмотрено"} onClick={() => setSection("new")} />}
+          {show("all") && <Kpi label="Все лиды" value={integer(total)} hint="в рабочем списке" onClick={() => setSection("all")} />}
+          {show("favorites") && <Kpi label="Избранное" value={integer(count(leads, "favorites", true))} hint="отмеченные звёздочкой" onClick={() => setSection("favorites")} />}
+          {show("lastSearch") && <Kpi label="Последний поиск" value={lastSearchAt ? shortRelative(lastSearchAt) : "—"} hint={overview && overview.autoSearchMinutes > 0 ? `автопоиск каждые ${overview.autoSearchMinutes} мин` : "автопоиск выключен"} onClick={() => setSection("runs")} />}
+        </div>}
 
         <div className="home-grid">
-          <section className="panel">
+          {show("best") && (<section className="panel">
             <header className="panel-head"><h3>Лучшие новые лиды</h3><span className="grow" /><Button small variant="ghost" onClick={() => setSection("new")}>Все новые</Button></header>
             {fresh.length === 0 ? (
               <p className="faint panel-empty">Новых лидов нет. Запустите поиск, чтобы найти свежие.</p>
@@ -85,9 +91,9 @@ export function HomePage() {
                 ))}
               </ul>
             )}
-          </section>
+          </section>)}
 
-          <section className="panel">
+          {show("chart") && (<section className="panel">
             <header className="panel-head"><h3>Новые за 14 дней</h3><span className="grow" /><span className="legend"><i className="lg lg-order" />Заказы</span><span className="legend"><i className="lg lg-org" />Организации</span></header>
             <svg className="chart" viewBox={`0 0 ${chartW} ${chartH + 22}`} role="img" aria-label="Количество новых лидов по дням" preserveAspectRatio="none">
               {[0.25, 0.5, 0.75, 1].map((f) => <line key={f} x1="0" x2={chartW} y1={chartH - chartH * f} y2={chartH - chartH * f} className="chart-grid" />)}
@@ -106,9 +112,9 @@ export function HomePage() {
                 );
               })}
             </svg>
-          </section>
+          </section>)}
 
-          <section className="panel">
+          {show("sources") && (<section className="panel">
             <header className="panel-head"><h3>Источники</h3><span className="grow" /><Button small variant="ghost" onClick={() => setSection("sources")}>Настроить</Button></header>
             <ul className="src-list">
               {SOURCES.map((m) => {
@@ -132,9 +138,9 @@ export function HomePage() {
                 );
               })}
             </ul>
-          </section>
+          </section>)}
 
-          <section className="panel">
+          {show("errors") && (<section className="panel">
             <header className="panel-head"><h3>Недавние ошибки</h3><span className="grow" /><Button small variant="ghost" onClick={() => setSection("runs")}>{SECTIONS.runs.title}</Button></header>
             {errors.length === 0 ? (
               <p className="faint panel-empty">Ошибок нет.</p>
@@ -145,7 +151,7 @@ export function HomePage() {
                 ))}
               </ul>
             )}
-          </section>
+          </section>)}
         </div>
         {search.running && <Notice tone="info">{search.progress ?? "Идёт поиск…"}</Notice>}
       </div>

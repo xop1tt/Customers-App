@@ -13,6 +13,8 @@ import { isSenior } from "../../lib/positions";
 import { Button, Checkbox, EmptyState, Score, Segmented, Select, Spinner } from "../../ui/kit";
 import { attempt, openRecord, select, setSection, useStore } from "../../state/store";
 import { useLookup, useWsQuery } from "./useCrm";
+import { TILES, useTiles } from "../../lib/tiles";
+import { TilesHidden } from "../TilesHidden";
 import { BackupReminder } from "../BackupReminder";
 import { StartChecklist } from "./StartChecklist";
 
@@ -24,6 +26,7 @@ export function TodayPage() {
   const leads = useStore((s) => s.snap.leads);
   const since = useNewSince();
   const lk = useLookup();
+  const tiles = useTiles("today");
   const [scope, setScope] = useState<"mine" | "all">("mine");
   // Руководитель может посмотреть день конкретного сотрудника; выбор отдельный от «Мои»/«Все».
   const [person, setPerson] = useState<string | null>(null);
@@ -66,7 +69,7 @@ export function TodayPage() {
       </button>
     </li>
   );
-  const section = (title: string, n: number, tone: string, body: React.ReactNode, empty: string) => (
+  const section = (id: string, title: string, n: number, tone: string, body: React.ReactNode, empty: string) => !tiles.hidden.includes(id) && (
     <section className={`today-card ${tone}`} aria-label={title}>
       <h3>{title} · {integer(n)}</h3>
       {n ? <ul>{body}</ul> : <p className="faint today-empty">{empty}</p>}
@@ -91,9 +94,10 @@ export function TodayPage() {
       </div>
       <StartChecklist tick={tick} />
       <BackupReminder />
-      <div className="today-grid">
-        {section("Просрочено", g.overdue.length, "warn", g.overdue.map((t) => taskRow(t, `${day(t.due_at)}, ${time(t.due_at)}`)), "Просроченных задач нет.")}
-        {section(`Сделки без движения ${STALE_DAYS}+ дней`, g.stale.length, "", g.stale.slice(0, 20).map(({ deal, days }) => (
+      {tiles.hidden.length === TILES.today.length && <TilesHidden screen="today" />}
+      <div className={`today-grid tiles-${tiles.size}`}>
+        {section("overdue", "Просрочено", g.overdue.length, "warn", g.overdue.map((t) => taskRow(t, `${day(t.due_at)}, ${time(t.due_at)}`)), "Просроченных задач нет.")}
+        {section("stale", `Сделки без движения ${STALE_DAYS}+ дней`, g.stale.length, "", g.stale.slice(0, 20).map(({ deal, days }) => (
           <li key={deal.id} className="today-row">
             <button type="button" className="today-open row" onClick={() => openRecord("deals", deal.id)}>
               <span className="ellipsis grow">{String(deal.title || "Без названия")}</span>
@@ -101,8 +105,8 @@ export function TodayPage() {
             </button>
           </li>
         )), "Все открытые сделки двигались на этой неделе.")}
-        {section("На сегодня", g.today.length, "", g.today.map((t) => taskRow(t, time(t.due_at))), "На сегодня задач нет.")}
-        {section("Новые лиды из поиска", freshTotal, "", fresh.map((l) => (
+        {section("today", "На сегодня", g.today.length, "", g.today.map((t) => taskRow(t, time(t.due_at))), "На сегодня задач нет.")}
+        {section("leads", "Новые лиды из поиска", freshTotal, "", fresh.map((l) => (
           <li key={l.id} className="today-row">
             <button type="button" className="today-open row" onClick={() => { setSection("new"); select([l.id], l.id); }}>
               <Score value={l.data.score} />

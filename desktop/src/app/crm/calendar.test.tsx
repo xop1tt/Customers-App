@@ -163,4 +163,37 @@ describe("календарь CRM", () => {
       expect(translate(ru), ru).not.toBeNull();
     }
   });
+
+  it("щелчок правой кнопкой по дню: новая задача, встреча и звонок на эту дату, открыть неделю", async () => {
+    const day = addDays(today(), 1);
+    render(<><CalendarPage /><MenuHost /></>);
+    await screen.findByRole("grid");
+    fireEvent.click(screen.getByRole("tab", { name: "Неделя" }));
+    const target = screen.queryByRole("gridcell", { name: dayTitle(day) }) ? day : today();
+    fireEvent.contextMenu(cell(target));
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Новая задача", "Новая встреча", "Новый звонок", "Открыть месяц", "Скопировать дату"]);
+    fireEvent.click(screen.getByRole("button", { name: "Новая встреча" }));
+    const { record } = getState();
+    expect(record).toMatchObject({ table: "tasks", id: "new", preset: { title: "Встреча" } });
+    expect(dayKey(new Date(String(record?.preset?.due_at)))).toBe(dayKey(target));
+    fireEvent.contextMenu(cell(target));
+    fireEvent.click(await screen.findByRole("button", { name: "Открыть месяц" }));
+    expect(screen.getByRole("tab", { name: "Месяц" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("щелчок правой кнопкой по записи открывает её меню, а не меню дня; наблюдателю дела не предлагаются", async () => {
+    const day = today();
+    await api.wsSave("tasks", null, { title: "Дело дня", status: "todo", due_at: at(day, 0, 1) });
+    setWsMockRole("viewer");
+    setState({ ws: await api.wsState() });
+    render(<><CalendarPage /><MenuHost /></>);
+    await screen.findByRole("grid");
+    fireEvent.click(screen.getByRole("tab", { name: "Все" }));
+    fireEvent.contextMenu(await within(cell(day)).findByText("Дело дня"));
+    expect((await screen.findAllByRole("menuitem"))[0]).toHaveTextContent("Открыть");
+    expect(screen.queryByRole("button", { name: "Скопировать дату" })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.contextMenu(cell(day));
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Открыть неделю", "Скопировать дату"]);
+  });
 });

@@ -5,6 +5,7 @@ import { api } from "../api";
 import type { CrmRecord } from "../api/types";
 import { ENTITIES, type EntityType } from "../lib/crm";
 import { useGlobalSearchPrefs } from "../lib/globalSearch";
+import { isHotkey } from "../lib/hotkey";
 import { modKey } from "../lib/platform";
 import { moveActive, QUICK_TABLES, quickActions, quickRecords, type QuickItem } from "../lib/quick";
 import { Icon } from "../ui/icons";
@@ -39,9 +40,9 @@ export function GlobalSearch() {
     return () => { live = false; clearTimeout(t); };
   }, [q, ws?.active, prefs.limit, tables.join(",")]);
 
-  // Ctrl+/ переводит фокус в поле поиска из любого места.
+  // Ctrl+/ переводит фокус в поле поиска из любого места и в любой раскладке: в русской на этой клавише точка.
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.ctrlKey && e.key === "/") { e.preventDefault(); input.current?.focus(); } };
+    const key = (e: KeyboardEvent) => { if (e.ctrlKey && isHotkey(e, "/", "Slash")) { e.preventDefault(); input.current?.focus(); } };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, []);
