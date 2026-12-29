@@ -649,12 +649,12 @@ function Queues({ onChanged }: { onChanged: (pending: number) => void }) {
   const [suspend, setSuspend] = useState<MarketApp | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { apps, reload } = useCatalog(null, "");
-  // Сбой загрузки не выдаётся за пустую очередь: иначе ждущую заявку не заметить.
+  // Сбой загрузки не выдаётся за пустую очередь: иначе ждущую заявку не заметить. Прежний список убирается: в нём может быть уже решённая заявка.
   const load = () => {
     setError(null);
     const failed = (e: { message?: string }) => setError(e?.message ?? "Список не загрузился.");
-    void api.wsMarket<MarketReview[]>("market_review_queue").then(setQueue, failed);
-    void api.wsMarket<MarketCompanyReview[]>("market_company_queue").then(setCompanies, failed);
+    void api.wsMarket<MarketReview[]>("market_review_queue").then(setQueue, (e) => { setQueue(null); failed(e); });
+    void api.wsMarket<MarketCompanyReview[]>("market_company_queue").then(setCompanies, (e) => { setCompanies(null); failed(e); });
   };
   useEffect(load, []);
   useEffect(() => { if (queue && companies) onChanged(queue.length + companies.length); }, [queue, companies]);

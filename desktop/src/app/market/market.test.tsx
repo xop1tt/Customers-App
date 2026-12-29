@@ -295,6 +295,15 @@ describe("статусы и раздел «Заявки на добавлени�
       fireEvent.click(within(dlg).getByRole("button", { name: "Повторить" }));
       expect(await within(dlg).findByRole("list", { name: "Заявки" })).toBeInTheDocument();
       expect(within(dlg).queryByText("Нет связи с сервером.")).toBeNull();
+      // Решение принято, но список не обновился: решённая заявка не остаётся на экране с кнопками.
+      broken = true;
+      const row = within(within(dlg).getByRole("list", { name: "Заявки" })).getByText(/Уведомления в Telegram/).closest("li") as HTMLElement;
+      fireEvent.click(within(row).getByRole("button", { name: "Отклонить" }));
+      const reason = await screen.findByRole("dialog", { name: /Отклонить «Уведомления в Telegram»/ });
+      fireEvent.change(within(reason).getByLabelText("Причина"), { target: { value: "Нет сайта" } });
+      fireEvent.click(within(reason).getByRole("button", { name: "Отклонить" }));
+      expect(await within(dlg).findByText("Нет связи с сервером.")).toBeInTheDocument();
+      expect(within(dlg).queryByRole("list", { name: "Заявки" })).toBeNull();
     } finally {
       spy.mockRestore();
     }
