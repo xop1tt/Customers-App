@@ -8,6 +8,7 @@ import { intervalTitle } from "../../lib/format";
 import type { LanguageChoice } from "../../lib/i18n";
 import { LOCALES, type Language } from "../../lib/locales";
 import { moduleOf } from "../../lib/modules";
+import { saveTiles, TILE_SIZES, TILES, toggleTile, useTiles, type TileScreen } from "../../lib/tiles";
 import { GLOBAL_SEARCH_LIMITS, saveGlobalSearch, useGlobalSearchPrefs } from "../../lib/globalSearch";
 
 const SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => ({ value: v, label: `${Math.round(v * 100)}%` }));
@@ -58,8 +59,24 @@ export function Appearance() {
         <SettingRow title="Порядок и видимость разделов"><Button onClick={() => { const m = moduleOf(getState().section); setState({ settings: null, customizeNav: true, ...(m === "search" || m === "crm" ? {} : { section: "home" as const }) }); }}>Настроить панель</Button></SettingRow>
       <SeeAlso items={[{ section: "system", sub: "gsearch", label: "Система — поиск в шапке" }]} />
       </Group>
-
+      <TilesGroup screen="home" title="Главная" />
+      <TilesGroup screen="today" title="Сегодня" />
     </>
+  );
+}
+
+/** Размер плиток экрана и какие из них показывать. Хранится на этом устройстве. */
+function TilesGroup({ screen, title }: { screen: TileScreen; title: string }) {
+  const p = useTiles(screen);
+  return (
+    <Group title={title} sub={screen} note="Скрытая плитка только не показывается: данные остаются на месте.">
+      <SettingRow title="Размер плиток" isNew="2026-12-tiles">
+        <Select width={150} value={p.size} options={TILE_SIZES} onChange={(size) => saveTiles(screen, { size })} label="Размер плиток" />
+      </SettingRow>
+      {TILES[screen].map((x) => (
+        <SettingRow key={x.id} title={x.title}><Switch checked={!p.hidden.includes(x.id)} onChange={(v) => toggleTile(screen, x.id, v)} /></SettingRow>
+      ))}
+    </Group>
   );
 }
 
@@ -102,6 +119,7 @@ export function SystemSection() {
         <SettingRow title="Закрытие окна сворачивает в трей" hint="Автопоиск и синхронизация продолжают работать. Выйти полностью можно из меню значка."><Switch checked={d.closeToTray} onChange={(v) => void patchDevice({ closeToTray: v })} /></SettingRow>
       <SeeAlso items={[{ section: "notifications", label: "Уведомления" }, { section: "updates", sub: "version", label: "Обновления" }]} />
       </Group>
+      <TrayGroup />
       <Group title="Экономия энергии" sub="power" note="При экономии энергии поиск не мешает компьютеру уснуть. Запущенный вручную поиск может прерваться.">
         <SettingRow title="Облегчённый режим автоматически" hint="Отключает анимации, когда включено энергосбережение или заряд батареи низкий.">
           <Switch checked={d.lightModeAuto} onChange={(v) => void patchDevice({ lightModeAuto: v })} />
@@ -122,6 +140,30 @@ export function SystemSection() {
       <GlobalSearchGroup />
 
     </>
+  );
+}
+
+// Коды — `tray_text::OPTIONAL` в ядре.
+const TRAY_ROWS: { id: string; title: string; hint?: string }[] = [
+  { id: "open", title: "Открыть Customers", hint: "Окно также открывает щелчок по значку." },
+  { id: "search", title: "Найти лидов сейчас", hint: "Пока идёт поиск, на этом месте «Остановить поиск»." },
+  { id: "new", title: "Показать новые лиды" },
+  { id: "sync", title: "Синхронизировать", hint: "Пункт появляется после входа в учётную запись." },
+];
+
+/** Какие пункты показывать в меню значка в трее. */
+function TrayGroup() {
+  const hidden = useStore((s) => s.device.trayHidden);
+  const toggle = (id: string, show: boolean) => {
+    const rest = getState().device.trayHidden.filter((x) => x !== id);
+    void patchDevice({ trayHidden: show ? rest : [...rest, id] });
+  };
+  return (
+    <Group title="Меню значка в трее" sub="tray" isNew="2026-12-tray" note="«Проверить обновления», «Настройки…» и «Выйти» есть в меню всегда.">
+      {TRAY_ROWS.map((r) => (
+        <SettingRow key={r.id} title={r.title} hint={r.hint}><Switch checked={!hidden.includes(r.id)} onChange={(v) => toggle(r.id, v)} /></SettingRow>
+      ))}
+    </Group>
   );
 }
 

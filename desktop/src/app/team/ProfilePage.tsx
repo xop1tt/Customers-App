@@ -103,7 +103,7 @@ export function ProfilePage() {
             {m.hired_on ? <>{`с ${dateOnly(m.hired_on)}`}{since && <span className="faint"> · {since}</span>}</> : <span className="faint">Не указано</span>}
           </ProfileFact>
           <ProfileFact icon="tree" label="Руководитель">
-            {manager ? <PersonLink m={manager} /> : <span className="faint">Нет</span>}
+            {manager ? <PersonLink m={manager} /> : m.role === "owner" ? (self ? "Вы — владелец рабочего пространства" : "Владелец рабочего пространства") : <span className="faint">Нет</span>}
           </ProfileFact>
           {current && <ProfileFact icon="shield" label="Рабочее пространство">{current.name}</ProfileFact>}
         </dl>

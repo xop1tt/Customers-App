@@ -38,6 +38,7 @@ describe("пузырёк «Новое»", () => {
 
   it("внутри раздела пузырёк стоит у подраздела «Поиск» и пропадает, когда его открыли", () => {
     markSettingsSeen("system", "power"); // у «Энергии» своя метка, проверяется отдельно
+    markSettingsSeen("system", "tray");
     const nav = open("system");
     const subs = within(nav).getByRole("group", { name: /Подразделы: Система/ });
     const search = within(subs).getByRole("button", { name: /Поиск/ });
@@ -79,7 +80,7 @@ describe("пузырёк «Новое»", () => {
     expect(rowBadge("Порог заряда")).toBeNull();
   });
 
-  it("источники: пузырёк у списка со своей частотой, отдельно в RSS, Telegram и VK; у карт его нет", async () => {
+  it("источники: пузырёк у списка со своей частотой, отдельно в RSS, Telegram и VK; у карт — только у категорий", async () => {
     setState({ overview: await api.searchOverview() });
     for (const [sub, title] of [["fl_ru", "Ленты"], ["telegram_channels", "Каналы"], ["vk_communities", "Сообщества"]] as const) {
       open("sources", sub);
@@ -90,7 +91,7 @@ describe("пузырёк «Новое»", () => {
     open("sources", "osm_organizations");
     const heads = [...document.querySelectorAll<HTMLElement>(".group-head")];
     expect(heads.length).toBeGreaterThan(0);
-    for (const h of heads) expect(badges(h)).toHaveLength(0);
+    for (const h of heads) expect(badges(h)).toHaveLength(h.textContent?.startsWith("Категории организаций") ? 1 : 0);
   });
 
   it("закрыли настройки и открыли снова — пузырька у функции уже нет", async () => {

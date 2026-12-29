@@ -1,5 +1,6 @@
 // Календарь CRM (пакет G2, docs/CALENDAR.md): месяц и неделя с задачами по сроку и событиями по времени.
-// Срок задачи переносится перетаскиванием на другой день или из меню записи; щелчок по дню создаёт задачу.
+// Срок задачи переносится перетаскиванием на другой день или из меню записи; «+» в ячейке создаёт задачу,
+// щелчок правой кнопкой по дню открывает быстрые действия.
 
 import { useState } from "react";
 import { api } from "../../api";
@@ -7,6 +8,8 @@ import type { CrmRecord } from "../../api/types";
 import { addDays, byDay, calendarItems, dayKey, dayTitle, defaultDue, moveToDay, periodTitle, queryRange, shift, startOfDay, timeText, visibleDays, weekdays, type CalendarItem, type CalendarView } from "../../lib/calendar";
 import { can, ENTITIES, memberName, type EntityType } from "../../lib/crm";
 import { integer, plural } from "../../lib/format";
+import { intlTag, t } from "../../lib/i18n";
+import { copyText } from "../../lib/platform";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../../ui/kit";
 import { type MenuItem, showMenu } from "../../ui/overlay";
 import { attempt, openRecord, toast, useStore } from "../../state/store";
@@ -73,6 +76,21 @@ export function CalendarPage() {
       { label: "Перенести на следующую неделю", disabled: !movable(it), onSelect: () => void move(it, next) },
     ];
   };
+  /** Щелчок правой кнопкой по самому дню (не по записи): создать дело на эту дату или посмотреть её. */
+  const dayMenu = (d: Date): MenuItem[] => {
+    const add = (title?: string) => openRecord("tasks", "new", { due_at: defaultDue(d), ...(title ? { title } : {}) });
+    const go = view === "month" ? "week" : "month";
+    return [
+      ...(can(perms, "create") ? [
+        { label: "Новая задача", icon: "plus", onSelect: () => add() },
+        { label: "Новая встреча", icon: "calendar", onSelect: () => add(t("Встреча")) },
+        { label: "Новый звонок", icon: "phone", onSelect: () => add(t("Позвонить")) },
+        { separator: true },
+      ] : []),
+      { label: go === "week" ? "Открыть неделю" : "Открыть месяц", icon: "external", onSelect: () => { setAnchor(d); setView(go); } },
+      { label: "Скопировать дату", icon: "copy", onSelect: () => void copyText(d.toLocaleDateString(intlTag())).then(() => toast("Дата скопирована", "success")) },
+    ];
+  };
   const subject = (r: CrmRecord) => {
     if (r.entity_type === "company" && r.entity_id) return String(lk.companies.get(String(r.entity_id))?.name ?? "");
     return "";
@@ -87,7 +105,7 @@ export function CalendarPage() {
         onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", it.key); setDrag({ item: it, over: null }); }}
         onDragEnd={() => setDrag(null)}
         onClick={() => open(it)}
-        onContextMenu={(e) => { e.preventDefault(); showMenu(menu(it), { x: e.clientX, y: e.clientY }); }}
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); showMenu(menu(it), { x: e.clientX, y: e.clientY }); }}
         aria-label={`${timeText(it.at)} ${it.title}`}
         data-tip={full ? undefined : `${timeText(it.at)} · ${it.title}`}
       >
@@ -112,6 +130,7 @@ export function CalendarPage() {
         role="gridcell"
         aria-label={dayTitle(d)}
         className={`cal-day${key === today ? " today" : ""}${outside ? " outside" : ""}${drag?.over === key ? " drop" : ""}`}
+        onContextMenu={(e) => { e.preventDefault(); showMenu(dayMenu(d), { x: e.clientX, y: e.clientY }); }}
         onDragOver={(e) => { if (drag) { e.preventDefault(); if (drag.over !== key) setDrag({ ...drag, over: key }); } }}
         onDragLeave={() => { if (drag?.over === key) setDrag({ ...drag, over: null }); }}
         onDrop={(e) => { e.preventDefault(); if (drag) void move(drag.item, d); setDrag(null); }}

@@ -5,9 +5,9 @@ import type { CrmRecord, WsState } from "../../api/types";
 import { resetWsMock } from "../../api/wsMock";
 import { can, cellText, ENTITIES, fromInput, toInput } from "../../lib/crm";
 import { SECTIONS } from "../../lib/leads";
-import { moduleOf } from "../../lib/modules";
 import { getState, setState } from "../../state/store";
 import { App } from "../App";
+import { TitleBar } from "../TitleBar";
 import { canManage } from "./Collections";
 
 afterEach(cleanup);
@@ -183,20 +183,24 @@ describe("интерфейс CRM", () => {
     const topbar = document.querySelector(".topbar") as HTMLElement;
     const order = [...topbar.children].map((el) => el.className);
     expect(order.findIndex((c) => c.includes("ws-avatars"))).toBeGreaterThan(-1);
-    // «Найти лиды» есть только в модуле «Поиск».
-    expect(order.some((c) => c.includes("search-btn"))).toBe(moduleOf(getState().section) === "search");
+    // «Найти лиды» — в заголовке окна, а не в верхней строке.
+    expect(order.some((c) => c.includes("search-btn"))).toBe(false);
   });
 
-  it("в верхней строке нет «Найти лиды», синхронизации и кнопок сворачивания панелей; «Найти лиды» остаётся в поиске", async () => {
+  it("в верхней строке нет «Найти лиды», синхронизации и кнопок сворачивания панелей; «Найти лиды» — в заголовке окна и только в поиске", async () => {
+    const bar = render(<TitleBar />).container;
     render(<App />);
     const nav = await screen.findByLabelText("Навигация");
     await waitFor(() => expect(getState().phase).toBe("ready"));
     setState({ section: "home" });
     const top = () => document.querySelector("header.topbar") as HTMLElement;
-    expect(await within(top()).findByRole("button", { name: "Найти лиды" })).toBeInTheDocument();
+    const find = await within(bar).findByRole("button", { name: "Найти лиды" });
+    // Справа от поля поиска.
+    expect(within(bar).getByRole("combobox", { name: "Глобальный поиск" }).compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(top()).queryByRole("button", { name: "Найти лиды" })).toBeNull();
     await openCrm();
     await within(nav).findByText("Коллекции");
-    expect(within(top()).queryByRole("button", { name: "Найти лиды" })).toBeNull();
+    expect(within(bar).queryByRole("button", { name: "Найти лиды" })).toBeNull();
     expect(top().querySelector(".sync-chip")).toBeNull();
     expect(within(top()).queryByRole("button", { name: /Свернуть|Показать панель/ })).toBeNull();
   });
