@@ -26,9 +26,9 @@ describe("коннекторы: встроенных нет", () => {
     for (const name of ["Slack", "Telegram", "Discord", "Microsoft Teams", "Notion", "Битрикс24"]) expect(within(dlg).queryByText(name)).toBeNull();
     expect(within(dlg).queryByRole("list", { name: "Встроенные интеграции" })).toBeNull();
     expect(within(dlg).getByRole("button", { name: "Для разработчиков" })).toBeInTheDocument();
-    // Раздела «На проверке» больше нет; «Модерация» — только модераторам облака.
+    // Раздела «На проверке» больше нет; «Заявки на добавление» — только модераторам облака.
     expect(within(dlg).queryByRole("button", { name: "На проверке" })).toBeNull();
-    expect(within(dlg).queryByRole("button", { name: "Модерация" })).toBeNull();
+    expect(within(dlg).queryByRole("button", { name: "Заявки на добавление" })).toBeNull();
   });
 
   it("старые настройки мессенджеров стираются при первом сохранении настроек Ai", async () => {
