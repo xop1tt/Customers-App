@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 
-from crm_helpers import denied, email_of, make_user, one, q, rpc, users, workspace_with
+from crm_helpers import add, denied, email_of, make_user, one, q, rpc, users, workspace_with
 
 
 def perms(uid: str, ws: str) -> set[str]:
@@ -19,11 +19,6 @@ def perms(uid: str, ws: str) -> set[str]:
                                 join public.role_permissions rp on rp.role_id = m.role_id
                                 where m.workspace_id = %s and m.user_id = %s""", (ws, uid))
     }
-
-
-def add(owner: str, ws: str, user: str, role: str) -> None:
-    inv = rpc(owner, "invite_member", p_workspace=ws, p_email=email_of(user), p_role=role)
-    assert rpc(user, "accept_invitation", p_token=inv["token"]) == ws
 
 
 def hr_workspace():
@@ -114,3 +109,32 @@ def test_valid_invitation_from_an_active_inviter_still_works():
     ws = workspace_with(owner)
     inv = rpc(owner, "invite_member", p_workspace=ws, p_email=email_of(joiner), p_role="employee")
     assert rpc(joiner, "accept_invitation", p_token=inv["token"]) == ws
+
+
+def test_losing_invite_permission_without_a_rank_drop_still_revokes_invitations():
+    # Отзыв приглашений должен зависеть от права приглашать у новой роли, а не от понижения ранга.
+    owner, mgr, joiner = users(3)
+    ws = workspace_with(owner, {mgr: "manager"})  # менеджер, ранг 60
+    inv = rpc(mgr, "invite_member", p_workspace=ws, p_email=email_of(joiner), p_role="employee")
+    # Своя роль рангом не ниже (70), но без invitations.manage: ранг не падает, право приглашать теряется.
+    rpc(owner, "save_role", p_workspace=ws, p_key="editor", p_name="Редактор", p_rank=70,
+        p_permissions=["records.view", "records.edit", "members.view"])
+    rpc(owner, "set_member_role", p_workspace=ws, p_user=mgr, p_role="editor")
+    # Открытое приглашение отозвано, хотя ранг не понижался.
+    assert one(owner, "select revoked_at is not null from public.workspace_invitations where id = %s", (inv["id"],)) is True
+    denied("22023", rpc, joiner, "accept_invitation", p_token=inv["token"])
+
+
+def test_invitation_voided_when_inviter_demoted_below_the_invited_role():
+    # Пригласивший сохранил право приглашать, но потерял records.edit: провести человека в «Менеджера» уже нельзя.
+    owner, mgr, joiner = users(3)
+    ws = workspace_with(owner, {mgr: "manager"})
+    inv = rpc(mgr, "invite_member", p_workspace=ws, p_email=email_of(joiner), p_role="manager")
+    rpc(owner, "save_role", p_workspace=ws, p_key="recruiter", p_name="Рекрутёр", p_rank=65,
+        p_permissions=["invitations.manage", "members.view", "records.view"])
+    rpc(owner, "set_member_role", p_workspace=ws, p_user=mgr, p_role="recruiter")
+    # Право приглашать осталось (приглашение не отозвано), но роль «Менеджер» вне его текущих прав.
+    assert one(owner, "select revoked_at is null from public.workspace_invitations where id = %s", (inv["id"],)) is True
+    denied("22023", rpc, joiner, "accept_invitation", p_token=inv["token"])
+    assert one(owner, "select count(*) from public.workspace_members where workspace_id = %s and user_id = %s and status = 'active'",
+               (ws, joiner)) == 0

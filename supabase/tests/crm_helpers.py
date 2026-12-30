@@ -86,12 +86,17 @@ def denied(sqlstate: str, fn, *a, **kw) -> psycopg.Error:
     return e.value
 
 
+def add(inviter: str, ws: str, user: str, role: str) -> None:
+    """Приглашает user на роль role и сразу принимает приглашение — настоящая цепочка invite/accept."""
+    inv = rpc(inviter, "invite_member", p_workspace=ws, p_email=email_of(user), p_role=role)
+    assert rpc(user, "accept_invitation", p_token=inv["token"]) == ws
+
+
 def workspace_with(owner: str, members: dict[str, str] | None = None) -> str:
     """Workspace владельца с участниками {user_id: role} через настоящие приглашения."""
     ws = rpc(owner, "create_workspace", p_name=f"WS {uuid.uuid4().hex[:6]}")
     for user, role in (members or {}).items():
-        inv = rpc(owner, "invite_member", p_workspace=ws, p_email=email_of(user), p_role=role)
-        assert rpc(user, "accept_invitation", p_token=inv["token"]) == ws
+        add(owner, ws, user, role)
     return ws
 
 
