@@ -5,7 +5,7 @@
 import uuid
 
 from conftest import confirmed_user, db
-from crm_helpers import denied, make_user, one, q, rpc, users, workspace_with
+from crm_helpers import denied, make_user, one, q, rpc, see_all, users, workspace_with
 
 T0 = "2026-11-01T10:00:00Z"
 T1 = "2026-11-01T11:00:00Z"
@@ -150,6 +150,7 @@ def test_unknown_entity_fields_and_payload_limits():
 def test_role_permissions_on_records():
     owner, mgr, emp, viewer = users(4)
     ws = workspace_with(owner, {mgr: "manager", emp: "employee", viewer: "viewer"})
+    see_all(owner, ws)  # тест про права правки, не про видимость: роли видят все записи
     assert push1(viewer, ws, op("companies", name="Наблюдатель"))["code"] == "42501"
     mine = op("companies", name="Моя")
     push1(emp, ws, mine)
@@ -228,6 +229,7 @@ def test_immutable_columns_cannot_be_changed_directly():
 def test_removed_member_cannot_push_or_read():
     owner, emp = users(2)
     ws = workspace_with(owner, {emp: "employee"})
+    see_all(owner, ws)  # тест про удаление из команды, не про видимость
     o = op("companies", name="Общая")
     push1(owner, ws, o)
     assert row(emp, "companies", o["id"]) is not None
@@ -303,6 +305,7 @@ def test_deal_contacts_link_twice_merges():
 def test_tasks_notes_comments():
     owner, emp = users(2)
     ws = workspace_with(owner, {emp: "employee"})
+    see_all(owner, ws)  # тест про задачи, заметки и комментарии, не про видимость
     company = op("companies", name="Карточка")
     push1(owner, ws, company)
     t = op("tasks", title="Позвонить", assignee_id=emp, due_at="2026-11-01T09:00:00Z", priority="high",

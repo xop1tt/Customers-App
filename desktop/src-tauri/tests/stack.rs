@@ -242,6 +242,10 @@ async fn workspace_crm_sync_rights_and_conflicts() {
     assert_eq!(joined.as_str(), Some(wid.as_str()));
     assert!(crm_sync::rpc(&worker, "accept_invitation", json!({"p_token": invite["token"]})).await.is_err(), "токен одноразовый");
 
+    // Тест про права синхронизации и конфликты, а не про область видимости: с миграцией 20261230160000
+    // умолчание «Сотрудника» — «только свои», поэтому явно даём роли видеть всё пространство.
+    crm_sync::rpc(&owner, "set_role_scope", json!({"p_workspace": wid, "p_key": "employee", "p_scope": "all"})).await.unwrap();
+
     // Сотрудник видит данные Workspace. Его устройство ещё думает, что может править всё (права устарели) —
     // сервер отклоняет правку чужой компании, локальная копия перечитывается.
     let all: Vec<String> = ws[0].permissions.clone();
@@ -330,6 +334,10 @@ async fn departments_hide_and_return_records_on_devices() {
     let note = store_a.lock().unwrap().save("notes", None, &fields(json!({"entity_type": "company", "entity_id": tid, "body": "секрет"}))).unwrap();
     let nid = note["id"].as_str().unwrap().to_string();
     sync_a.sync().await.unwrap();
+
+    // С миграцией 20261230160000 умолчание «Сотрудника» — «только свои», а тест показывает переход
+    // «видит всё → свой отдел», поэтому стартовую видимость задаём явно «всё».
+    crm_sync::rpc(&owner, "set_role_scope", json!({"p_workspace": wid, "p_key": "employee", "p_scope": "all"})).await.unwrap();
 
     // Роль видит всё: запись и заметка приходят.
     let (store_b, sync_b) = stack.crm(&worker, &wid, None).await;
