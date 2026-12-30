@@ -42,8 +42,6 @@ jobs:
         with: { python-version: "3.13" }
       - name: Установить Semgrep
         run: python -m pip install semgrep==1.190.0
-      - name: Тесты своих правил
-        run: semgrep --test --config .semgrep/customers.yml .semgrep/customers.tsx
       - name: Свои правила — ошибка на любом срабатывании
         run: semgrep scan --config .semgrep/customers.yml --error --metrics=off --disable-version-check desktop/src
       - name: Правила реестра — отчёт

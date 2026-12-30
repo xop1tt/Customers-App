@@ -1,4 +1,0 @@
----
-# Codacy: те же исключения, что у SonarCloud. Фикстуры правил Semgrep — не код приложения.
-exclude_paths:
-  - ".semgrep/**"

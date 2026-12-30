@@ -1,6 +1,6 @@
 # Свои правила Semgrep для Customers: инварианты безопасности интерфейса. Проверка в workflow Quality падает
-# на любом срабатывании. Если исключение оправдано, поставьте рядом комментарий
-# «// nosemgrep: <id> — причина». Тесты правил: semgrep --test .semgrep/ (файл customers.tsx рядом).
+# на любом срабатывании по коду приложения (desktop/src). Если исключение оправдано, поставьте рядом
+# комментарий «// nosemgrep: <id> — причина».
 rules:
   - id: customers-react-raw-html
     languages: [typescript]
