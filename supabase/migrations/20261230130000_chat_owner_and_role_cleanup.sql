@@ -4,8 +4,9 @@
 --    на записи, но участником чатов человек оставался: уволенный числился владельцем группы, рядовые не могли её
 --    переименовать или убрать его. Теперь общий хвост ухода (private.after_member_departs) выводит человека из всех
 --    групповых чатов Workspace; если он был владельцем — владение переходит активному участнику (админ, иначе самый
---    ранний), беседа без активных участников удаляется. Личные чаты не трогаются. Разовая чистка приводит в порядок
---    данные, накопившиеся до этой миграции (участники, уже вышедшие из Workspace, но оставшиеся в беседах).
+--    ранний). Беседы и сообщения не удаляются: если активных участников не осталось, чат остаётся без владельца и вне
+--    поля зрения (удаление — отдельное намеренное действие). Личные чаты не трогаются. Разовая чистка приводит в
+--    порядок данные, накопившиеся до этой миграции (участники, уже вышедшие из Workspace, но оставшиеся в беседах).
 --
 -- #7 Использованную роль нельзя было удалить. delete_role падал с ошибкой базы, если на роль ещё ссылались
 --    уволенные участники или закрытые/просроченные приглашения — хотя активно роль никто не носит. Теперь такие
@@ -17,8 +18,9 @@
 
 -- ------------------------------------------------------------------ #6 вывод из чатов при уходе
 
--- Убрать человека из всех групповых чатов Workspace с передачей владения и удалением опустевших бесед.
--- Вызывается из общего хвоста ухода (after_member_departs) и из разовой чистки ниже.
+-- Убрать человека из всех групповых чатов Workspace, передав владение активному участнику. Беседы и сообщения
+-- НЕ удаляются: если активных участников не осталось, чат остаётся без владельца и вне поля зрения (RLS скрывает
+-- его от выбывших). Удаление чата — отдельное намеренное действие. Вызывается из общего хвоста ухода и из чистки.
 create or replace function private.detach_member_from_chats(p_workspace uuid, p_user uuid)
 returns void
 language plpgsql
@@ -38,10 +40,6 @@ begin
         select (role = 'owner') into was_owner from public.chat_participants
             where conversation_id = c.id and user_id = p_user;
         delete from public.chat_participants where conversation_id = c.id and user_id = p_user;
-        if not exists (select 1 from public.chat_participants where conversation_id = c.id) then
-            delete from public.chat_conversations where id = c.id;
-            continue;
-        end if;
         if was_owner then
             -- Владение переходит активному участнику Workspace (админ, иначе самый ранний): уже выбывший
             -- участник владельцем стать не может (ADR-123).
@@ -50,13 +48,11 @@ begin
                     on wm.workspace_id = p_workspace and wm.user_id = cp.user_id and wm.status = 'active'
                 where cp.conversation_id = c.id
                 order by (cp.role = 'admin') desc, cp.joined_at limit 1;
-            if heir is null then
-                -- Активных участников в беседе не осталось — она заброшена, удаляем вместе с участниками.
-                delete from public.chat_participants where conversation_id = c.id;
-                delete from public.chat_conversations where id = c.id;
-            else
+            if heir is not null then
                 update public.chat_participants set role = 'owner' where conversation_id = c.id and user_id = heir;
             end if;
+            -- heir is null: активных участников не осталось — чат остаётся без владельца и не удаляется
+            -- (удаление беседы и её сообщений — отдельное намеренное действие).
         end if;
     end loop;
 end;

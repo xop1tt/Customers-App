@@ -49,13 +49,14 @@ def test_leaving_the_workspace_transfers_chat_ownership():
     assert pp[b] == "owner", "владение перешло оставшемуся участнику"
 
 
-def test_removing_a_member_empties_and_deletes_a_solo_chat():
+def test_removing_the_only_member_keeps_the_chat_and_its_messages():
     owner, a = users(2)
     ws = workspace_with(owner, {a: "manager"})
     conv = group(a, ws, "Личная группа", [])  # только a
     rpc(owner, "remove_member", p_workspace=ws, p_user=a)
-    # Чат без участников удаляется; владельца-призрака не остаётся.
-    assert not conv_exists(conv)
+    # Беседа не удаляется (сообщения не теряются): a выведен, чат остаётся пустым и без владельца.
+    assert conv_exists(conv)
+    assert participants(conv) == {}
 
 
 def test_removed_member_is_dropped_from_a_group_but_chat_lives_on():
@@ -77,13 +78,17 @@ def test_ownership_goes_to_an_active_member_not_an_already_removed_one():
     assert participants(conv).get(c) == "owner"
 
 
-def test_group_with_only_inactive_members_is_deleted_not_handed_to_a_ghost():
+def test_group_with_only_inactive_members_is_kept_ownerless_not_handed_to_a_ghost():
     owner, a, b = users(3)
     ws = workspace_with(owner, {a: "manager", b: "manager"})
     conv = group(a, ws, "Проект", [b])  # a владелец, b участник
     deactivate(ws, b)  # активных участников, кроме уходящего владельца, не осталось
     rpc(a, "leave_workspace", p_workspace=ws)
-    assert not conv_exists(conv), "беседа без активных участников удалена, а не передана уволенному"
+    # Беседа и сообщения сохраняются: a выведен, владельцем выбывший b не становится — чат остаётся без владельца.
+    pp = participants(conv)
+    assert conv_exists(conv), "беседа без активных участников сохраняется, а не удаляется"
+    assert a not in pp
+    assert "owner" not in pp.values(), "призрака-владельца из уже выбывшего участника не появляется"
 
 
 # ------------------------------------------------------------------ #7 удаление использованной роли
