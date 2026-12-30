@@ -2,22 +2,23 @@
 --
 -- #6 После увольнения создателя групповой чат оставался без хозяина. Уход или удаление из Workspace убирали права
 --    на записи, но участником чатов человек оставался: уволенный числился владельцем группы, рядовые не могли её
---    переименовать или убрать его. Теперь при уходе и удалении человека выводят из всех групповых чатов Workspace;
---    если он был владельцем — владение переходит следующему (админ, иначе самый ранний участник), пустой чат
---    удаляется. Личные чаты не трогаются (там и так нельзя писать выбывшему).
+--    переименовать или убрать его. Теперь общий хвост ухода (private.after_member_departs) выводит человека из всех
+--    групповых чатов Workspace; если он был владельцем — владение переходит активному участнику (админ, иначе самый
+--    ранний), беседа без активных участников удаляется. Личные чаты не трогаются. Разовая чистка приводит в порядок
+--    данные, накопившиеся до этой миграции (участники, уже вышедшие из Workspace, но оставшиеся в беседах).
 --
 -- #7 Использованную роль нельзя было удалить. delete_role падал с ошибкой базы, если на роль ещё ссылались
---    уволенные участники или закрытые (принятые/отозванные) приглашения — хотя активно роль никто не носит.
---    Теперь такие исторические ссылки переводятся на системную роль «Наблюдатель», и роль удаляется. Активный
---    участник и открытое приглашение по-прежнему удалять роль не дают.
+--    уволенные участники или закрытые/просроченные приглашения — хотя активно роль никто не носит. Теперь такие
+--    исторические ссылки переводятся на системную роль «Наблюдатель», и роль удаляется. Активный участник и живое
+--    открытое приглашение по-прежнему удалять роль не дают.
 --
--- Только замена тел функций и одна новая функция в схеме private. Повторное применение безопасно (create or
--- replace). Права системных ролей и видимость записей не меняются.
+-- Новая функция в схеме private, расширение общего хвоста ухода и замена delete_role; remove_member/leave_workspace
+-- не переопределяются (их вызывает тот же хвост). Повторное применение безопасно. Права ролей и видимость не меняются.
 
 -- ------------------------------------------------------------------ #6 вывод из чатов при уходе
 
 -- Убрать человека из всех групповых чатов Workspace с передачей владения и удалением опустевших бесед.
--- Вызывается только из remove_member/leave_workspace под уже проверенными правами.
+-- Вызывается из общего хвоста ухода (after_member_departs) и из разовой чистки ниже.
 create or replace function private.detach_member_from_chats(p_workspace uuid, p_user uuid)
 returns void
 language plpgsql
@@ -62,53 +63,36 @@ end;
 $$;
 revoke all on function private.detach_member_from_chats(uuid, uuid) from public, anon;
 
-create or replace function public.remove_member(p_workspace uuid, p_user uuid)
- returns void
- language plpgsql
- security definer
- set search_path to ''
-as $function$
-declare
-    u uuid := private.uid();
-    theirs int;
+-- Расширяем общий «хвост» ухода: теперь он не только отзывает приглашения, но и выводит человека из групповых
+-- чатов. remove_member/leave_workspace (из предыдущей миграции) вызывают его и здесь не переопределяются.
+create or replace function private.after_member_departs(p_workspace uuid, p_user uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
 begin
-    perform private.require_perm(p_workspace, 'members.manage');
-    if p_user = u then
-        raise exception 'use leave_workspace to leave' using errcode = '22023';
-    end if;
-    theirs := private.rank_of(p_workspace, p_user);
-    if theirs is null then
-        raise exception 'not a member' using errcode = 'P0002';
-    end if;
-    if theirs >= private.rank_of(p_workspace, u) then
-        raise exception 'cannot remove a member at or above your own role' using errcode = '42501';
-    end if;
-    update public.workspace_members set status = 'removed', removed_at = now()
-    where workspace_id = p_workspace and user_id = p_user;
-    -- Открытые приглашения ушедшего больше не действуют, и из групповых чатов его выводят (ADR-123).
     perform private.revoke_member_invitations(p_workspace, p_user);
     perform private.detach_member_from_chats(p_workspace, p_user);
 end;
-$function$;
+$$;
+revoke all on function private.after_member_departs(uuid, uuid) from public, anon;
 
-create or replace function public.leave_workspace(p_workspace uuid)
- returns void
- language plpgsql
- security definer
- set search_path to ''
-as $function$
-declare
-    u uuid := private.uid();
+-- Разовая чистка данных до ADR-123: участники групповых чатов, уже вышедшие из Workspace, остались бы в беседах
+-- навсегда (remove_member их больше не трогает). Прогоняем для каждого такого человека ту же отвязку.
+do $$
+declare r record;
 begin
-    if private.rank_of(p_workspace, u) is null then
-        raise exception 'not a member' using errcode = 'P0002';
-    end if;
-    -- Последнего владельца при других участниках не отпускает отложенный триггер workspace_members_owner.
-    update public.workspace_members set status = 'left', removed_at = now() where workspace_id = p_workspace and user_id = u;
-    perform private.revoke_member_invitations(p_workspace, u);
-    perform private.detach_member_from_chats(p_workspace, u);
-end;
-$function$;
+    for r in
+        select distinct cc.workspace_id as ws, cp.user_id as uid
+        from public.chat_participants cp
+        join public.chat_conversations cc on cc.id = cp.conversation_id and cc.kind = 'group'
+        where not exists (select 1 from public.workspace_members wm
+                          where wm.workspace_id = cc.workspace_id and wm.user_id = cp.user_id and wm.status = 'active')
+    loop
+        perform private.detach_member_from_chats(r.ws, r.uid);
+    end loop;
+end $$;
 
 -- ------------------------------------------------------------------ #7 удаление использованной роли
 
