@@ -22,7 +22,7 @@ import psycopg
 import pytest
 
 from conftest import ENV, URL, db
-from crm_helpers import acting, email_of, one, q, rpc, users, workspace_with
+from crm_helpers import acting, email_of, one, q, rpc, see_all, users, workspace_with
 
 T0 = "2026-11-01T10:00:00Z"
 
@@ -90,6 +90,9 @@ def orgs():
     ws_a = str(workspace_with(a_owner, {a_admin: "admin", a_manager: "manager", a_emp: "employee", a_viewer: "viewer",
                                         both: "employee"}))
     ws_b = str(workspace_with(b_owner, {b_emp: "employee", both: "manager"}))
+    # Проверяем изоляцию между организациями, а не видимость ролей: внутри своей организации участник видит всё.
+    see_all(a_owner, ws_a)
+    see_all(b_owner, ws_b)
     a, b = seed(a_owner, ws_a, "A"), seed(b_owner, ws_b, "B")
     for ids, owner, other, ws, tag in ((a, a_owner, a_emp, ws_a, "A"), (b, b_owner, b_emp, ws_b, "B")):
         conv = one(owner, "select public.chat_create_group(%s, 'Сделки', %s::uuid[])", (ws, [other]))["id"]
