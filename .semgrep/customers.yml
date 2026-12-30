@@ -1,0 +1,34 @@
+# Свои правила Semgrep для Customers: инварианты безопасности интерфейса. Проверка в workflow Quality падает
+# на любом срабатывании. Если исключение оправдано, поставьте рядом комментарий
+# «// nosemgrep: <id> — причина». Тесты правил: semgrep --test .semgrep/ (файл customers.tsx рядом).
+rules:
+  - id: customers-react-raw-html
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Вставка HTML в обход экранирования React. Данные CRM (имена, заметки, письма) — недоверенные (XSS).
+      Выводите текст как {value}, а не через innerHTML или dangerouslySetInnerHTML.
+    paths:
+      exclude:
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $X.innerHTML = $Y
+      - pattern: $X.outerHTML = $Y
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+
+  - id: customers-js-eval
+    languages: [typescript]
+    severity: ERROR
+    message: Выполнение строки как кода (eval, new Function, строковый setTimeout/setInterval).
+    paths:
+      exclude:
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
