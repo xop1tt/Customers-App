@@ -591,6 +591,18 @@ pub async fn ws_accept_invitation(core: C<'_>, token: String) -> CmdResult<Value
     core.inner().ws_accept_invitation(&token).await
 }
 #[tauri::command]
+pub async fn ws_incoming(core: C<'_>) -> CmdResult<Value> {
+    core.inner().ws_incoming().await
+}
+#[tauri::command]
+pub async fn ws_accept_incoming(core: C<'_>, id: String) -> CmdResult<Value> {
+    core.inner().ws_accept_incoming(&id).await
+}
+#[tauri::command]
+pub async fn ws_decline_incoming(core: C<'_>, id: String) -> CmdResult<Value> {
+    core.inner().ws_decline_incoming(&id).await
+}
+#[tauri::command]
 pub async fn ws_set_member_role(core: C<'_>, user: String, role: String) -> CmdResult<Value> {
     core.inner().ws_set_member_role(&user, &role).await
 }
