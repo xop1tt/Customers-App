@@ -45,6 +45,23 @@ def test_employee_in_a_new_workspace_sees_only_own_records():
     assert row(owner, "companies", theirs["id"]) is not None  # владелец видит всё
 
 
+def test_orphan_workspace_with_seeded_scopes_is_purged_without_error():
+    # Регрессия: теперь role_scopes есть у каждого нового пространства. При очистке брошенного пространства
+    # каскад-удаление role_scopes дёргает триггер scope_changed, который пишет в crm_scope_events со ссылкой на
+    # удаляемое пространство. Раньше private.purge_orphan_workspaces падала на этом по внешнему ключу (в CI это
+    # роняло функцию обслуживания — 503). Теперь purge удаляет role_scopes заранее и должна отработать без ошибки.
+    owner = make_user()
+    ws = workspace_with(owner, {})
+    assert scopes(ws), "у нового пространства есть строки role_scopes"
+    with db() as c:
+        c.execute("delete from public.workspace_members where workspace_id = %s", (ws,))
+        c.execute("update public.workspaces set deleted_at = now() - interval '31 days' where id = %s", (ws,))
+        purged = c.execute("select private.purge_orphan_workspaces()").fetchone()[0]
+        gone = c.execute("select count(*) from public.workspaces where id = %s", (ws,)).fetchone()[0]
+    assert purged >= 1
+    assert gone == 0, "брошенное пространство удалено"
+
+
 def test_existing_workspace_without_role_scopes_keeps_seeing_all():
     owner, emp = users(2)
     ws = workspace_with(owner, {emp: "employee"})
