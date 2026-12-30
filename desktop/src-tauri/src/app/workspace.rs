@@ -791,6 +791,43 @@ impl Core {
         self.ws_state()
     }
 
+    /// Приглашения, адресованные мне (по подтверждённой почте) — для раздела «Вас приглашают».
+    pub async fn ws_incoming(self: &Arc<Self>) -> CmdResult<Value> {
+        let _s = self.require()?;
+        let Some(cloud) = self.env.cloud.clone() else {
+            return Ok(json!([])); // без облака приглашений нет
+        };
+        let rows = sync::rpc(&cloud, "my_invitations", json!({})).await.map_err(cloud_err)?;
+        let list: Vec<Value> = rows
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| {
+                json!({"id": r["id"], "workspaceName": r["workspace_name"], "roleName": r["role_name"],
+                       "invitedByName": r["invited_by_name"], "createdAt": r["created_at"], "expiresAt": r["expires_at"]})
+            })
+            .collect();
+        Ok(Value::Array(list))
+    }
+
+    /// Принять приглашение по id (без токена, по подтверждённой почте).
+    pub async fn ws_accept_incoming(self: &Arc<Self>, id: &str) -> CmdResult<Value> {
+        check_uuid(id)?;
+        let ws = self.ws_rpc("accept_invitation_by_id", json!({"p_invitation": id}), false).await?;
+        if let Some(id) = ws.as_str() {
+            self.ws_switch(id)?;
+        }
+        self.ws_state()
+    }
+
+    /// Отклонить приглашение по id: руководитель сможет пригласить снова.
+    pub async fn ws_decline_incoming(self: &Arc<Self>, id: &str) -> CmdResult<Value> {
+        check_uuid(id)?;
+        self.ws_rpc("decline_invitation", json!({"p_invitation": id}), false).await?;
+        Ok(json!(true))
+    }
+
     pub async fn ws_set_member_role(self: &Arc<Self>, user: &str, role: &str) -> CmdResult<Value> {
         self.ws_rpc("set_member_role", json!({"p_user": user, "p_role": role}), true).await?;
         self.ws_state()
