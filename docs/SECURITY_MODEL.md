@@ -118,7 +118,7 @@ Storage: бакет `attachments` приватный; политика `storage.
 
 * Модератор — строка в `private.platform_admins`; проверка `private.require_moderator()` в каждой функции модерации
   (`market_review*`, `market_suspend*`, `market_company_queue/review`, `market_audit_log`, `market_moderator*`).
-  Интерфейс только прячет блок «Модерация»; обращение к RPC без права даёт 42501 (`supabase/tests/test_market_moderation.py`).
+  Интерфейс только прячет раздел «Заявки на добавление»; обращение к RPC без права даёт 42501 (`supabase/tests/test_market_moderation.py`).
 * Первого модератора назначает владелец проекта в SQL Editor (docs/MARKETPLACE.md); дальше модераторы управляют списком
   сами. Последнего убрать нельзя (блокировка таблицы против одновременного удаления).
 * Подать коннектор может только проверенная компания; сервер повторяет автопроверку (`private.market_checks`) при подаче
