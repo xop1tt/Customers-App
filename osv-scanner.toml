@@ -1,0 +1,8 @@
+# Настройка osv-scanner (бережно): запускается в workflow Quality как отчёт по зависимостям
+# (desktop/package-lock.json и desktop/src-tauri/Cargo.lock). Известные уязвимости с исправлением
+# закрывает Dependabot; cargo deny и npm audit проверяют их в обязательных проверках.
+#
+# Осознанные исключения добавляются сюда с причиной и, по возможности, сроком пересмотра:
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# reason = "почему приемлемо"
