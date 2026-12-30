@@ -3,7 +3,7 @@
 
 from conftest import db
 from test_crm import T1, op, push1, row
-from crm_helpers import denied, one, q, rpc, users, workspace_with
+from crm_helpers import denied, one, q, rpc, see_all, users, workspace_with
 
 
 def dept(uid, ws, name, parent=None, head=None, did=None):
@@ -42,6 +42,7 @@ def test_department_tree_is_managed_by_members_manage():
 def test_records_are_visible_by_role_scope_and_department():
     owner, lead, a, b, outsider_dep = users(5)
     ws = workspace_with(owner, {lead: "employee", a: "employee", b: "employee", outsider_dep: "manager"})
+    see_all(owner, ws)  # начинаем с полной видимости, затем сужаем роль «Сотрудник» до отдела
     sales = dept(owner, ws, "Продажи", head=lead)
     msk = dept(owner, ws, "Москва", parent=sales)
     mkt = dept(owner, ws, "Маркетинг")
@@ -61,7 +62,7 @@ def test_records_are_visible_by_role_scope_and_department():
     note = op("notes", entity_type="company", entity_id=mkt_rec["id"], body="секрет маркетинга")
     push1(b, ws, note)
 
-    # По умолчанию роль видит всё.
+    # При полной видимости роль видит всё.
     assert visible(a, "companies", mkt_rec["id"]) and visible(a, "notes", note["id"])
     denied("42501", rpc, a, "set_role_scope", p_workspace=ws, p_key="employee", p_scope="department")
     rpc(owner, "set_role_scope", p_workspace=ws, p_key="employee", p_scope="department")
@@ -91,6 +92,7 @@ def test_role_scope_follows_role_rules_and_is_per_workspace():
     owner, admin, emp = users(3)
     ws = workspace_with(owner, {admin: "admin", emp: "employee"})
     other = workspace_with(owner, {emp: "employee"})
+    rpc(owner, "set_role_scope", p_workspace=other, p_key="employee", p_scope="all")  # базовая видимость во втором
     denied("42501", rpc, admin, "set_role_scope", p_workspace=ws, p_key="admin", p_scope="own")  # своя роль
     denied("42501", rpc, admin, "set_role_scope", p_workspace=ws, p_key="owner", p_scope="own")
     denied("22023", rpc, admin, "set_role_scope", p_workspace=ws, p_key="employee", p_scope="team")
