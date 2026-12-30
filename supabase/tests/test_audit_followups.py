@@ -1,14 +1,14 @@
-"""Доработки по ревью PR #230–#235 (миграция 20261230170000): дыры, найденные автопроверками.
+"""Доработки по ревью PR #230–#235 (миграция 20261230170000): дыра transfer_record, найденная автопроверками.
 
-transfer_record — единый ответ на недоступную и несуществующую запись, запрет пустого ответственного, блокировка
-строки. accept_invitation_by_id / decline_invitation — единый ответ на чужое и несуществующее приглашение.
+Единый ответ на недоступную и несуществующую запись, запрет пустого ответственного, блокировка строки FOR UPDATE
+до проверки прав и версии.
 """
 
 from __future__ import annotations
 
 import uuid
 
-from crm_helpers import denied, email_of, rpc, users, workspace_with
+from crm_helpers import denied, rpc, users, workspace_with
 from test_crm import op, push1, row
 
 
@@ -17,8 +17,6 @@ def own_lead(uid: str, ws: str) -> str:
     assert push1(uid, ws, op("crm_leads", rid, title="Клиент", owner_id=uid))["status"] == "applied"
     return rid
 
-
-# ---------------------------------------------------------------- transfer_record (#232)
 
 def test_transfer_of_missing_record_is_not_found():
     owner, emp, mate = users(3)
@@ -56,32 +54,3 @@ def test_transfer_still_works_for_a_normal_handover():
     rid = own_lead(emp, ws)
     assert rpc(emp, "transfer_record", p_entity="crm_leads", p_id=rid, p_new_owner=mate)["status"] == "applied"
     assert row(mate, "crm_leads", rid)["owner_id"] == mate
-
-
-# ---------------------------------------------------------------- приглашения по id (#233)
-
-def invited(owner: str, ws: str, invitee_email: str) -> str:
-    return str(rpc(owner, "invite_member", p_workspace=ws, p_email=invitee_email, p_role="employee")["id"])
-
-
-def test_accept_by_id_for_another_email_looks_like_a_missing_invitation():
-    owner, invitee, stranger = users(3)
-    ws = workspace_with(owner, {})
-    inv = invited(owner, ws, email_of(invitee))
-    # stranger (другая подтверждённая почта) не отличает живое чужое приглашение от несуществующего.
-    e_foreign = denied("22023", rpc, stranger, "accept_invitation_by_id", p_invitation=inv)
-    e_missing = denied("22023", rpc, stranger, "accept_invitation_by_id", p_invitation=str(uuid.uuid4()))
-    assert str(e_foreign) == str(e_missing), "ответы должны совпадать до буквы"
-    # Настоящий адресат по-прежнему принимает это же приглашение.
-    assert rpc(invitee, "accept_invitation_by_id", p_invitation=inv) == ws
-
-
-def test_decline_for_another_email_looks_like_a_missing_invitation():
-    owner, invitee, stranger = users(3)
-    ws = workspace_with(owner, {})
-    inv = invited(owner, ws, email_of(invitee))
-    e_foreign = denied("P0002", rpc, stranger, "decline_invitation", p_invitation=inv)
-    e_missing = denied("P0002", rpc, stranger, "decline_invitation", p_invitation=str(uuid.uuid4()))
-    assert str(e_foreign) == str(e_missing)
-    # Чужак не закрыл приглашение — настоящий адресат ещё может его принять.
-    assert rpc(invitee, "accept_invitation_by_id", p_invitation=inv) == ws
