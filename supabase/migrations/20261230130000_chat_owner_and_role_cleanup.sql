@@ -29,6 +29,8 @@ declare
     heir uuid;
     was_owner boolean;
 begin
+    -- Последовательная чистка чатов Workspace: одновременные уходы не гонятся за владельцем и участниками.
+    perform pg_advisory_xact_lock(hashtextextended('ws-chats:' || p_workspace::text, 0));
     for c in select cc.id from public.chat_conversations cc
              join public.chat_participants p on p.conversation_id = cc.id and p.user_id = p_user
              where cc.workspace_id = p_workspace and cc.kind = 'group' loop
@@ -40,9 +42,20 @@ begin
             continue;
         end if;
         if was_owner then
-            select user_id into heir from public.chat_participants where conversation_id = c.id
-                order by (role = 'admin') desc, joined_at limit 1;
-            update public.chat_participants set role = 'owner' where conversation_id = c.id and user_id = heir;
+            -- Владение переходит активному участнику Workspace (админ, иначе самый ранний): уже выбывший
+            -- участник владельцем стать не может (ADR-123).
+            select cp.user_id into heir from public.chat_participants cp
+                join public.workspace_members wm
+                    on wm.workspace_id = p_workspace and wm.user_id = cp.user_id and wm.status = 'active'
+                where cp.conversation_id = c.id
+                order by (cp.role = 'admin') desc, cp.joined_at limit 1;
+            if heir is null then
+                -- Активных участников в беседе не осталось — она заброшена, удаляем вместе с участниками.
+                delete from public.chat_participants where conversation_id = c.id;
+                delete from public.chat_conversations where id = c.id;
+            else
+                update public.chat_participants set role = 'owner' where conversation_id = c.id and user_id = heir;
+            end if;
         end if;
     end loop;
 end;
@@ -117,18 +130,20 @@ begin
     if r.rank >= private.rank_of(p_workspace, private.uid()) then
         raise exception 'role rank must be below your own' using errcode = '42501';
     end if;
-    -- Активный участник или открытое приглашение по-прежнему удалять роль не дают.
+    -- Активный участник или живое открытое приглашение по-прежнему удалять роль не дают. Просроченное
+    -- приглашение принять уже нельзя — удалению роли оно не мешает.
     if exists (select 1 from public.workspace_members where role_id = r.id and status = 'active')
-       or exists (select 1 from public.workspace_invitations where role_id = r.id and accepted_at is null and revoked_at is null) then
+       or exists (select 1 from public.workspace_invitations
+                  where role_id = r.id and accepted_at is null and revoked_at is null and expires_at > now()) then
         raise exception 'role is in use' using errcode = '23503';
     end if;
-    -- Исторические ссылки (уволенные участники, закрытые приглашения) переводятся на «Наблюдатель» (ADR-123),
-    -- иначе внешний ключ не даёт удалить роль и пользователь видит техническую ошибку базы.
+    -- Исторические ссылки (уволенные участники, закрытые и просроченные приглашения) переводятся на
+    -- «Наблюдатель» (ADR-123), иначе внешний ключ не даёт удалить роль и пользователь видит ошибку базы.
     fallback := (private.role_for(p_workspace, 'viewer')).id;
     update public.workspace_members set role_id = fallback
         where workspace_id = p_workspace and role_id = r.id and status <> 'active';
     update public.workspace_invitations set role_id = fallback
-        where workspace_id = p_workspace and role_id = r.id and (accepted_at is not null or revoked_at is not null);
+        where workspace_id = p_workspace and role_id = r.id;
     delete from public.roles where id = r.id;
 end;
 $function$;

@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 
 from conftest import db
-from crm_helpers import denied, email_of, make_user, one, q, rpc, users, workspace_with
+from crm_helpers import add, denied, one, rpc, users, workspace_with
 
 
 def group(uid: str, ws: str, title: str, members: list[str]) -> str:
@@ -29,9 +29,11 @@ def conv_exists(conv: str) -> bool:
         return c.execute("select count(*) from public.chat_conversations where id = %s", (conv,)).fetchone()[0] == 1
 
 
-def add(owner: str, ws: str, user: str, role: str) -> None:
-    inv = rpc(owner, "invite_member", p_workspace=ws, p_email=email_of(user), p_role=role)
-    assert rpc(user, "accept_invitation", p_token=inv["token"]) == ws
+def deactivate(ws: str, user: str) -> None:
+    # Участник, исторически выбывший из Workspace, но оставшийся в чате (данные до ADR-123).
+    with db() as c:
+        c.execute("update public.workspace_members set status = 'removed', removed_at = now() "
+                  "where workspace_id = %s and user_id = %s", (ws, user))
 
 
 # ------------------------------------------------------------------ #6 чат без владельца
@@ -65,6 +67,25 @@ def test_removed_member_is_dropped_from_a_group_but_chat_lives_on():
     assert a not in pp and owner in pp and pp[owner] == "owner"
 
 
+def test_ownership_goes_to_an_active_member_not_an_already_removed_one():
+    owner, a, b, c = users(4)
+    ws = workspace_with(owner, {a: "manager", b: "manager", c: "manager"})
+    conv = group(a, ws, "Проект", [b, c])  # a владелец; b вступил раньше c
+    deactivate(ws, b)  # b выбыл из Workspace, но остался в чате
+    rpc(a, "leave_workspace", p_workspace=ws)
+    # Наследником должен стать активный c, а не более ранний, но уже уволенный b.
+    assert participants(conv).get(c) == "owner"
+
+
+def test_group_with_only_inactive_members_is_deleted_not_handed_to_a_ghost():
+    owner, a, b = users(3)
+    ws = workspace_with(owner, {a: "manager", b: "manager"})
+    conv = group(a, ws, "Проект", [b])  # a владелец, b участник
+    deactivate(ws, b)  # активных участников, кроме уходящего владельца, не осталось
+    rpc(a, "leave_workspace", p_workspace=ws)
+    assert not conv_exists(conv), "беседа без активных участников удалена, а не передана уволенному"
+
+
 # ------------------------------------------------------------------ #7 удаление использованной роли
 
 def test_role_held_only_by_a_removed_member_can_be_deleted():
@@ -91,3 +112,18 @@ def test_role_with_an_open_invitation_cannot_be_deleted():
         p_permissions=["records.view", "members.view"])
     rpc(owner, "invite_member", p_workspace=ws, p_email=f"pending-{uuid.uuid4().hex[:6]}@example.com", p_role="temp2")
     denied("23503", rpc, owner, "delete_role", p_workspace=ws, p_key="temp2")
+
+
+def test_role_with_only_an_expired_invitation_can_be_deleted():
+    owner = users(1)[0]
+    ws = workspace_with(owner)
+    rpc(owner, "save_role", p_workspace=ws, p_key="temp3", p_name="Временная 3", p_rank=40,
+        p_permissions=["records.view", "members.view"])
+    rpc(owner, "invite_member", p_workspace=ws, p_email=f"old-{uuid.uuid4().hex[:6]}@example.com", p_role="temp3")
+    # Приглашение просрочено: принять его уже нельзя, значит удалять роль оно не должно мешать.
+    with db() as c:
+        c.execute("update public.workspace_invitations set expires_at = now() - interval '1 day' "
+                  "where workspace_id = %s and role_id = (select id from public.roles where workspace_id = %s and key = 'temp3')",
+                  (ws, ws))
+    rpc(owner, "delete_role", p_workspace=ws, p_key="temp3")
+    assert one(owner, "select count(*) from public.roles where workspace_id = %s and key = 'temp3'", (ws,)) == 0
