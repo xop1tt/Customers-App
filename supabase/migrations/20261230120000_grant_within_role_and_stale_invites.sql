@@ -8,18 +8,20 @@
 -- 2. Приглашение уволенного продолжало работать. accept_invitation проверял само приглашение, но не того, кто
 --    его отправил: уволенный или понижённый менеджер успевал пригласить человека, и тот входил по ссылке уже
 --    после увольнения. Теперь приглашение принимается, только если пригласивший всё ещё активный участник с
---    правом invitations.manage; открытые приглашения ушедшего/понижённого отзываются сразу.
+--    правом invitations.manage И роль приглашения по-прежнему в пределах его прав; открытые приглашения
+--    ушедшего/понижённого/потерявшего право приглашать отзываются сразу.
 --
--- Только замена тел функций и две новые функции в схеме private; новых таблиц, столбцов и публичных RPC нет.
+-- Только замена тел функций и новые функции в схеме private; новых таблиц, столбцов и публичных RPC нет.
 -- Повторное применение безопасно (create or replace). Состав прав системных ролей не меняется: owner и admin
 -- имеют все выдаваемые права, обычная цепочка ролей — подмножества, поэтому штатные приглашения не ломаются.
 
 -- ------------------------------------------------------------------ вспомогательные функции
 
--- Все ли права роли p_role_id есть у текущего пользователя в этом Workspace. Owner/admin имеют все права,
+-- Все ли права роли p_role_id есть у участника p_user в этом Workspace. Owner/admin имеют все права,
 -- поэтому для них всегда true. SECURITY DEFINER: читает role_permissions и членство мимо RLS, но решение —
--- только булево про роль, которую пользователь и так собирается выдать.
-create or replace function private.caller_can_grant_role(p_workspace uuid, p_role_id uuid)
+-- только булево про роль, которую участник и так собирается выдать. Execute не выдаётся authenticated:
+-- функцию вызывают только определяющие (SECURITY DEFINER) публичные RPC от имени владельца.
+create or replace function private.user_can_grant_role(p_workspace uuid, p_user uuid, p_role_id uuid)
 returns boolean
 language sql
 stable
@@ -32,12 +34,23 @@ as $$
           and not exists (
               select 1 from public.workspace_members m
               join public.role_permissions mine on mine.role_id = m.role_id and mine.permission_key = rp.permission_key
-              where m.workspace_id = p_workspace and m.user_id = (select auth.uid()) and m.status = 'active'
+              where m.workspace_id = p_workspace and m.user_id = p_user and m.status = 'active'
           )
     );
 $$;
-revoke all on function private.caller_can_grant_role(uuid, uuid) from public, anon;
-grant execute on function private.caller_can_grant_role(uuid, uuid) to authenticated;
+revoke all on function private.user_can_grant_role(uuid, uuid, uuid) from public, anon, authenticated;
+
+-- Удобная обёртка для текущего пользователя.
+create or replace function private.caller_can_grant_role(p_workspace uuid, p_role_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select private.user_can_grant_role(p_workspace, (select auth.uid()), p_role_id);
+$$;
+revoke all on function private.caller_can_grant_role(uuid, uuid) from public, anon, authenticated;
 
 -- Отозвать открытые приглашения, отправленные этим пользователем в этом Workspace (при уходе, удалении,
 -- понижении). Вызывается только из функций ниже под проверенными правами.
@@ -148,11 +161,10 @@ begin
         raise exception 'cannot grant a role with permissions you do not have' using errcode = '42501';
     end if;
     update public.workspace_members set role_id = v_role.id where workspace_id = p_workspace and user_id = p_user;
-    -- Понижение без права приглашать: открытые приглашения этого человека больше не действуют.
-    if not private.has_perm(p_workspace, 'invitations.manage') or v_role.rank < theirs then
-        if not exists (select 1 from public.role_permissions where role_id = v_role.id and permission_key = 'invitations.manage') then
-            perform private.revoke_member_invitations(p_workspace, p_user);
-        end if;
+    -- Новая роль без права приглашать: открытые приглашения этого человека больше не действуют — независимо от
+    -- ранга и прав назначающего (аудит 2026-12-28, ADR-123).
+    if not exists (select 1 from public.role_permissions where role_id = v_role.id and permission_key = 'invitations.manage') then
+        perform private.revoke_member_invitations(p_workspace, p_user);
     end if;
 end;
 $function$;
@@ -182,6 +194,11 @@ begin
     if not exists (select 1 from public.workspace_members m
                    join public.role_permissions rp on rp.role_id = m.role_id and rp.permission_key = 'invitations.manage'
                    where m.workspace_id = inv.workspace_id and m.user_id = inv.invited_by and m.status = 'active') then
+        raise exception 'invitation is invalid or expired' using errcode = '22023';
+    end if;
+    -- И роль приглашения по-прежнему в пределах прав пригласившего: понижённый (но сохранивший право приглашать)
+    -- не может провести человека на роль выше своих текущих прав (аудит 2026-12-28, ADR-123).
+    if not private.user_can_grant_role(inv.workspace_id, inv.invited_by, inv.role_id) then
         raise exception 'invitation is invalid or expired' using errcode = '22023';
     end if;
     select * into me from auth.users where id = u;
