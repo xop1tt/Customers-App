@@ -146,6 +146,25 @@ export async function teamCall(cmd: string, args: Record<string, unknown>, ctx: 
       if (typeof id === "string" && id) return ctx.switchTo(id);
       return ctx.state();
     }
+    case "ws_incoming": {
+      const rows = (await rpc<Record<string, unknown>[]>("my_invitations", {})) ?? [];
+      return rows.map((r) => ({
+        id: r.id, workspaceName: r.workspace_name, roleName: r.role_name,
+        invitedByName: r.invited_by_name, createdAt: r.created_at, expiresAt: r.expires_at,
+      }));
+    }
+    case "ws_accept_incoming": {
+      checkUuid(a(args, "id"));
+      const id = await rpc<string>("accept_invitation_by_id", { p_invitation: a(args, "id") });
+      await ctx.refresh();
+      if (typeof id === "string" && id) return ctx.switchTo(id);
+      return ctx.state();
+    }
+    case "ws_decline_incoming":
+      checkUuid(a(args, "id"));
+      await rpc("decline_invitation", { p_invitation: a(args, "id") });
+      await ctx.refresh();
+      return true;
     case "ws_set_member_role":
       await wsRpc("set_member_role", { p_user: a(args, "user"), p_role: a(args, "role") });
       return ctx.state();
