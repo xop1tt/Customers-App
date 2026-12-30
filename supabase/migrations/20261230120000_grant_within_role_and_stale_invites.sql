@@ -65,6 +65,20 @@ as $$
 $$;
 revoke all on function private.revoke_member_invitations(uuid, uuid) from public, anon;
 
+-- Общий «хвост» ухода участника (уход, удаление). Здесь — только отзыв приглашений; следующая миграция
+-- расширяет его отвязкой от чатов, поэтому remove_member/leave_workspace её больше не переопределяют.
+create or replace function private.after_member_departs(p_workspace uuid, p_user uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    perform private.revoke_member_invitations(p_workspace, p_user);
+end;
+$$;
+revoke all on function private.after_member_departs(uuid, uuid) from public, anon;
+
 -- ------------------------------------------------------------------ 1. выдача прав не выше своих
 
 create or replace function public.invite_member(p_workspace uuid, p_email text, p_role text default 'employee'::text)
@@ -244,8 +258,8 @@ begin
     end if;
     update public.workspace_members set status = 'removed', removed_at = now()
     where workspace_id = p_workspace and user_id = p_user;
-    -- Открытые приглашения ушедшего больше не действуют.
-    perform private.revoke_member_invitations(p_workspace, p_user);
+    -- Общий хвост ухода (отзыв приглашений, а со следующей миграции — отвязка от чатов).
+    perform private.after_member_departs(p_workspace, p_user);
 end;
 $function$;
 
@@ -263,6 +277,6 @@ begin
     end if;
     -- Последнего владельца при других участниках не отпускает отложенный триггер workspace_members_owner.
     update public.workspace_members set status = 'left', removed_at = now() where workspace_id = p_workspace and user_id = u;
-    perform private.revoke_member_invitations(p_workspace, u);
+    perform private.after_member_departs(p_workspace, u);
 end;
 $function$;
