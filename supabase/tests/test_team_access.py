@@ -8,7 +8,7 @@ from conftest import db
 from test_crm import T1, T2, op, push1, row, stages
 
 T3 = "2026-11-01T13:00:00Z"
-from crm_helpers import denied, email_of, one, q, rpc, users, workspace_with
+from crm_helpers import denied, email_of, one, q, rpc, see_all, users, workspace_with
 
 ALL_HR = ["members.view", "members.manage", "roles.manage", "records.view"]
 
@@ -56,6 +56,7 @@ def test_role_manager_cannot_rewrite_a_role_at_or_above_their_own():
 def test_author_loses_edit_rights_once_the_record_has_another_owner():
     owner, a, b = users(3)
     ws = workspace_with(owner, {a: "employee", b: "employee"})
+    see_all(owner, ws)  # тест про право правки при смене ответственного, не про видимость
     c = op("companies", name="Ромашка")
     assert push1(a, ws, c)["status"] == "applied"
     # Пока ответственного нет, автор может менять свою запись.
@@ -69,6 +70,7 @@ def test_author_loses_edit_rights_once_the_record_has_another_owner():
 def test_owner_and_assignee_can_hand_over_records_and_tasks():
     owner, a, b = users(3)
     ws = workspace_with(owner, {a: "employee", b: "employee"})
+    see_all(owner, ws)  # тест про передачу ответственного через push при полной видимости
     c = op("companies", name="Передача", owner_id=a)
     push1(a, ws, c)
     # Ответственный передаёт клиента коллеге и после этого больше не может его менять.
@@ -158,6 +160,7 @@ def test_busy_record_id_is_reported_without_constraint_details():
 def test_assignment_notifications_go_to_the_new_assignee_only():
     owner, a, b = users(3)
     ws = workspace_with(owner, {a: "employee", b: "employee"})
+    see_all(owner, ws)  # тест про уведомления о назначении, не про видимость
     c = op("companies", name="ООО Вектор")
     push1(owner, ws, c)
     t = op("tasks", title="Подготовить КП", assignee_id=a, entity_type="company", entity_id=c["id"])

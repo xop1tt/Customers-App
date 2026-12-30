@@ -97,3 +97,11 @@ def workspace_with(owner: str, members: dict[str, str] | None = None) -> str:
 
 def users(n: int) -> list[str]:
     return [make_user() for _ in range(n)]
+
+
+def see_all(owner: str, ws: str) -> None:
+    """Ставит несистемным ролям видимость «все записи». С 2026-12-30 умолчание роли «Сотрудник» —
+    «только свои», «Менеджер»/«Наблюдатель» — «отдел». Тестам не про видимость это мешает: им нужно,
+    чтобы участник видел любые записи, поэтому базовую видимость задаём явно."""
+    for key in ("employee", "manager", "viewer"):
+        rpc(owner, "set_role_scope", p_workspace=ws, p_key=key, p_scope="all")
