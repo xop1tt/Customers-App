@@ -1,0 +1,93 @@
+"""Командная работа (аудит 2026-12-28, ADR-123), миграция 20261230130000.
+
+#6 Уход/удаление выводит человека из групповых чатов с передачей владения; пустой чат удаляется.
+#7 Роль, которую носят только уволенные или закрытые приглашения, можно удалить (ссылки переводятся на
+   «Наблюдатель»); активный участник и открытое приглашение удалять роль по-прежнему не дают.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from conftest import db
+from crm_helpers import denied, email_of, make_user, one, q, rpc, users, workspace_with
+
+
+def group(uid: str, ws: str, title: str, members: list[str]) -> str:
+    return one(uid, "select public.chat_create_group(%s, %s, %s::uuid[])", (ws, title, members))["id"]
+
+
+def participants(conv: str) -> dict[str, str]:
+    # Прямого SELECT на чат у пользователей нет (только через RPC), поэтому состояние читаем админским соединением.
+    with db() as c:
+        return {str(u): r for u, r in c.execute(
+            "select user_id, role from public.chat_participants where conversation_id = %s", (conv,)).fetchall()}
+
+
+def conv_exists(conv: str) -> bool:
+    with db() as c:
+        return c.execute("select count(*) from public.chat_conversations where id = %s", (conv,)).fetchone()[0] == 1
+
+
+def add(owner: str, ws: str, user: str, role: str) -> None:
+    inv = rpc(owner, "invite_member", p_workspace=ws, p_email=email_of(user), p_role=role)
+    assert rpc(user, "accept_invitation", p_token=inv["token"]) == ws
+
+
+# ------------------------------------------------------------------ #6 чат без владельца
+
+def test_leaving_the_workspace_transfers_chat_ownership():
+    owner, a, b = users(3)
+    ws = workspace_with(owner, {a: "manager", b: "manager"})
+    conv = group(a, ws, "Проект", [b])  # a — владелец чата, b — участник
+    assert participants(conv)[a] == "owner"
+    rpc(a, "leave_workspace", p_workspace=ws)
+    pp = participants(conv)
+    assert a not in pp, "ушедший больше не участник чата"
+    assert pp[b] == "owner", "владение перешло оставшемуся участнику"
+
+
+def test_removing_a_member_empties_and_deletes_a_solo_chat():
+    owner, a = users(2)
+    ws = workspace_with(owner, {a: "manager"})
+    conv = group(a, ws, "Личная группа", [])  # только a
+    rpc(owner, "remove_member", p_workspace=ws, p_user=a)
+    # Чат без участников удаляется; владельца-призрака не остаётся.
+    assert not conv_exists(conv)
+
+
+def test_removed_member_is_dropped_from_a_group_but_chat_lives_on():
+    owner, a, b = users(3)
+    ws = workspace_with(owner, {a: "manager", b: "manager"})
+    conv = group(owner, ws, "Отдел", [a, b])
+    rpc(owner, "remove_member", p_workspace=ws, p_user=a)
+    pp = participants(conv)
+    assert a not in pp and owner in pp and pp[owner] == "owner"
+
+
+# ------------------------------------------------------------------ #7 удаление использованной роли
+
+def test_role_held_only_by_a_removed_member_can_be_deleted():
+    owner, emp = users(2)
+    ws = workspace_with(owner)
+    rpc(owner, "save_role", p_workspace=ws, p_key="temp", p_name="Временная", p_rank=50,
+        p_permissions=["records.view", "records.create", "records.edit_own", "members.view", "analytics.view"])
+    add(owner, ws, emp, "temp")  # принятое приглашение + активный участник ссылаются на роль
+    # Пока участник активен — роль в работе, удалять нельзя.
+    denied("23503", rpc, owner, "delete_role", p_workspace=ws, p_key="temp")
+    rpc(owner, "remove_member", p_workspace=ws, p_user=emp)
+    # Теперь на роль ссылаются только уволенный участник и принятое приглашение — удаление проходит.
+    rpc(owner, "delete_role", p_workspace=ws, p_key="temp")
+    assert one(owner, "select count(*) from public.roles where workspace_id = %s and key = 'temp'", (ws,)) == 0
+    # Уволенного перевели на «Наблюдатель», строка участника цела (история не теряется).
+    assert one(owner, """select r.key from public.workspace_members m join public.roles r on r.id = m.role_id
+                         where m.workspace_id = %s and m.user_id = %s""", (ws, emp)) == "viewer"
+
+
+def test_role_with_an_open_invitation_cannot_be_deleted():
+    owner = users(1)[0]
+    ws = workspace_with(owner)
+    rpc(owner, "save_role", p_workspace=ws, p_key="temp2", p_name="Временная 2", p_rank=40,
+        p_permissions=["records.view", "members.view"])
+    rpc(owner, "invite_member", p_workspace=ws, p_email=f"pending-{uuid.uuid4().hex[:6]}@example.com", p_role="temp2")
+    denied("23503", rpc, owner, "delete_role", p_workspace=ws, p_key="temp2")
