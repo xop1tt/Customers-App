@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import db
-from crm_helpers import acting, denied, one, q, rpc, users, workspace_with
+from crm_helpers import acting, denied, one, q, rpc, see_all, users, workspace_with
 
 MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "20261111090000_chat_live_attachments.sql"
 
@@ -46,6 +46,7 @@ def records(uid: str, ws: str) -> dict[str, str]:
 def test_message_with_cards_shows_titles_to_members_who_may_view():
     a, b = users(2)
     ws = workspace_with(a, {b: "employee"})
+    see_all(a, ws)  # тест про карточки в чате «кто может смотреть», видимость задаём явно
     ids = records(a, ws)
     conv = rpc(a, "chat_open_direct", p_workspace=ws, p_user=b)["id"]
     m = post(a, conv, "Посмотри", [{"type": "company", "id": ids["company"]}, {"type": "contact", "id": ids["contact"]},
