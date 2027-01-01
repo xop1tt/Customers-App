@@ -7,7 +7,11 @@
 --    пройти проверку по устаревшему снимку и перезаписать уже чужую запись устаревшими данными (TOCTOU);
 --  - на запись вне доступа отвечаем так же, как на несуществующую («record not found»): по разнице ответов
 --    («not found» против «not a member») нельзя было узнать, существует ли UUID в другой организации;
---  - запрещаем пустого нового ответственного: при p_new_owner = null запись обесхозивалась (owner_id → null).
+--  - запрещаем пустого нового ответственного: при p_new_owner = null запись обесхозивалась (owner_id → null);
+--  - проверяем видимость (can_see по полям строки, та же проверка, что в RLS на чтение), а не только право
+--    can_edit: роль с records.edit и областью «отдел»/«свои» не может забрать скрытую чужую карточку (ADR-096).
+--    Скрытую запись, как и чужую, отвечаем «record not found». Обе проверки сверяем через IS NOT TRUE, потому что
+--    can_see/can_edit в трёхзначной логике дают NULL (а не false), когда исполнитель пуст и вызывающий не владелец.
 --
 -- Приглашения по id (#233, accept_invitation_by_id/decline_invitation) проверены на тот же паттерн и оставлены как
 -- есть: id приглашения — неугадываемый случайный UUID, виден только адресату в его же списке my_invitations, а
@@ -46,12 +50,25 @@ begin
     if not private.is_member(ws) then
         raise exception 'record not found' using errcode = 'P0002';
     end if;
+    -- Видимость по области роли — та же проверка (can_see по полям строки), что стоит в RLS на чтение. transfer_record
+    -- обходит RLS, а can_edit проверяет только право (records.edit), но не отдел. Без этого роль с records.edit и
+    -- областью «отдел»/«свои» могла бы передать себе скрытую чужую карточку и затем её читать — обход области
+    -- видимости (ADR-096). Скрытую запись отвечаем как несуществующую («record not found»), чтобы по разнице ответов
+    -- не раскрыть её существование. Сравнение через IS NOT TRUE: can_see в трёхзначной логике может вернуть NULL
+    -- (например uid IN (owner, NULL) при пустом исполнителе), и NULL здесь значит «не видит» — в RLS такой NULL
+    -- тоже прячет строку.
+    if private.can_see(ws, (cur ->> 'department_id')::uuid, (cur ->> 'created_by')::uuid,
+                       (cur ->> 'owner_id')::uuid, (cur ->> 'assignee_id')::uuid) is not true then
+        raise exception 'record not found' using errcode = 'P0002';
+    end if;
     if (cur ->> 'deleted_at') is not null then
         raise exception 'record is deleted' using errcode = '22023';
     end if;
     -- Передать может тот, кто и так вправе менять эту карточку: при records.edit — любую, при records.edit_own —
-    -- только свою (владеет ею, назначен на неё или создал бесхозную).
-    if not private.can_edit(ws, (cur ->> 'created_by')::uuid, (cur ->> 'owner_id')::uuid, (cur ->> 'assignee_id')::uuid) then
+    -- только свою (владеет ею, назначен на неё или создал бесхозную). IS NOT TRUE: can_edit тоже может вернуть
+    -- NULL (uid IN (created_by, owner, NULL)), и NULL означает «нельзя».
+    if private.can_edit(ws, (cur ->> 'created_by')::uuid, (cur ->> 'owner_id')::uuid,
+                        (cur ->> 'assignee_id')::uuid) is not true then
         raise exception 'permission denied: records.edit' using errcode = '42501';
     end if;
     -- Новый ответственный — активный участник этого Workspace.
