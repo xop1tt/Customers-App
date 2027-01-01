@@ -4,7 +4,7 @@
 import base64
 
 from conftest import db
-from crm_helpers import denied, one, rpc, users, workspace_with
+from crm_helpers import denied, one, rpc, see_all, users, workspace_with
 from test_chat_live import clear, realtime_stub, sent  # noqa: F401 (фикстура)
 from test_crm import T1, op, push, push1
 
@@ -65,6 +65,7 @@ def _attach(uid, ws, company):
 def test_attachment_content_follows_card_visibility():
     owner, a, b = users(3)
     ws = workspace_with(owner, {a: "employee", b: "employee"})
+    see_all(owner, ws)  # начинаем с полной видимости, затем сужаем роль «Сотрудник» до отдела
     sales = str(rpc(owner, "save_department", p_workspace=ws, p_id=None, p_name="Продажи", p_parent=None, p_head=None))
     mkt = str(rpc(owner, "save_department", p_workspace=ws, p_id=None, p_name="Маркетинг", p_parent=None, p_head=None))
     rpc(owner, "set_member_department", p_workspace=ws, p_user=a, p_department=sales)
@@ -73,7 +74,7 @@ def test_attachment_content_follows_card_visibility():
     push1(a, ws, company)
     att = _attach(a, ws, company["id"])
     blob = "select count(*) from public.attachment_blobs where attachment_id = %s"
-    assert one(b, blob, (att,)) == 1, "по умолчанию роль видит всё"
+    assert one(b, blob, (att,)) == 1, "при полной видимости роль видит всё"
     rpc(owner, "set_role_scope", p_workspace=ws, p_key="employee", p_scope="department")
     assert one(a, blob, (att,)) == 1
     assert one(b, blob, (att,)) == 0, "файл чужого отдела не скачать даже по id"
