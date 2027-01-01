@@ -77,11 +77,16 @@ describe.skipIf(!URL_)("веб-клиент на стенде: изоляция 
     expect(dups.map((d) => d.id)).toEqual([alpha]);
     // Наблюдатель в той же организации.
     // Наблюдатель в той же организации: приглашение и принятие — через веб-слой (W3).
-    const inv = (await call("ws_invite", { email: mail("a2"), role: "viewer" })) as { token: string; link: string };
+    const inv = (await call("ws_invite", { email: mail("a2"), role: "viewer" })) as { id: string; token: string; link: string };
     expect(inv.link).toContain(`?invite=${encodeURIComponent(inv.token)}`);
     await as("a2");
-    const joined = (await call("ws_accept_invitation", { token: inv.link })) as WsState;
+    // Приглашение видно прямо в приложении (список «Вас приглашают»), а не только по ссылке из письма.
+    const incoming = (await call("ws_incoming", {})) as { id: string; workspaceName: string }[];
+    expect(incoming.map((i) => i.id)).toContain(inv.id);
+    // Принять можно в приложении — по id и подтверждённой почте, без токена.
+    const joined = (await call("ws_accept_incoming", { id: inv.id })) as WsState;
     expect(joined.active).toBe(wsA);
+    expect((await call("ws_incoming", {})) as unknown[]).toHaveLength(0);
   });
 
   it("организация B не видит и не может изменить данные A ни через веб-слой, ни прямыми запросами", async () => {

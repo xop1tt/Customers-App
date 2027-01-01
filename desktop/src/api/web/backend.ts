@@ -784,8 +784,6 @@ export async function call(cmd: string, args: Record<string, unknown>): Promise<
     case "ws_resolve_conflict":
       await resolveConflict(a(args, "id"), Boolean(args.takeLost));
       return null;
-    case "ws_incoming":
-      return [];
     case "ws_stats": {
       const { ws } = await active();
       return stats(ws);
